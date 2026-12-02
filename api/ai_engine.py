@@ -201,8 +201,8 @@ async def analyze_crop_image(
                 '  "retake_reason": "empty string if good, otherwise short actionable instruction to retake"\n'
                 "}"
             )
-            last_exc = None
-            for model_name in ("gemini-2.5-flash", "gemini-2.0-flash"):
+            errors = []
+            for model_name in ("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3-flash-preview", "gemini-1.5-flash"):
                 try:
                     response = client.models.generate_content(
                         model=model_name,
@@ -231,11 +231,10 @@ async def analyze_crop_image(
                     parsed["analysis_mode"] = f"{model_name}-vision"
                     return parsed
                 except Exception as model_exc:
-                    last_exc = model_exc
-            if last_exc:
-                raise last_exc
+                    errors.append(f"{model_name}=>{type(model_exc).__name__}:{str(model_exc)[:90]}")
+            raise RuntimeError(" | ".join(errors))
         except Exception as exc:
-            fallback_reason = f"{type(exc).__name__}: {str(exc)[:110]}"
+            fallback_reason = str(exc)[:220]
             logger.warning(f"Gemini vision failed, falling back to local CV inspector: {exc}")
 
     res = _local_cv_inspect_image(image_bytes, crop_hint=crop_hint)
@@ -245,7 +244,7 @@ async def analyze_crop_image(
 
 
 async def transcribe_speech_sarvam(audio_file_path: str, language_hint: str = "unknown") -> Optional[str]:
-    key = os.getenv("SARVAM_API_KEY", "").strip()
+    key = _clean_env("SARVAM_API_KEY")
     if not key or key == "your-sarvam-api-key":
         return None
 
@@ -269,28 +268,30 @@ async def transcribe_speech_sarvam(audio_file_path: str, language_hint: str = "u
 
 
 async def synthesize_speech_sarvam(text: str, lang_code: str = "en") -> Optional[str]:
-    key = os.getenv("SARVAM_API_KEY", "").strip()
+    key = _clean_env("SARVAM_API_KEY")
     if not key or key == "your-sarvam-api-key" or not text.strip():
         return None
 
     url = "https://api.sarvam.ai/text-to-speech"
     headers = {"api-subscription-key": key, "Content-Type": "application/json"}
-    payload = {
-        "inputs": [text[:450]],
-        "target_language_code": LANG_BCP47.get(lang_code, "en-IN"),
-        "speaker": "anushka",
-        "model": "bulbul:v2",
-        "enable_preprocessing": True,
-    }
-    try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
-            resp = await client.post(url, headers=headers, json=payload)
-            if resp.status_code == 200:
-                audios = resp.json().get("audios") or []
-                if audios:
-                    return f"data:audio/wav;base64,{audios[0]}"
-    except Exception as exc:
-        logger.warning(f"Sarvam TTS error: {exc}")
+    for model_ver, speaker in (("bulbul:v2", "anushka"), ("bulbul:v3", "priya")):
+        payload = {
+            "inputs": [text[:450]],
+            "target_language_code": LANG_BCP47.get(lang_code, "en-IN"),
+            "speaker": speaker,
+            "model": model_ver,
+            "enable_preprocessing": True,
+        }
+        try:
+            async with httpx.AsyncClient(timeout=15.0) as client:
+                resp = await client.post(url, headers=headers, json=payload)
+                if resp.status_code == 200:
+                    audios = resp.json().get("audios") or []
+                    if audios:
+                        return f"data:audio/wav;base64,{audios[0]}"
+                logger.warning(f"Sarvam TTS {model_ver} status={resp.status_code}: {resp.text[:120]}")
+        except Exception as exc:
+            logger.warning(f"Sarvam TTS error ({model_ver}): {exc}")
     return None
 
 
@@ -360,8 +361,8 @@ async def parse_multilingual_intent(
                 '  "reply": "helpful 1-2 sentence spoken response in target language"\n'
                 "}"
             )
-            last_exc = None
-            for model_name in ("gemini-2.5-flash", "gemini-2.0-flash"):
+            errors = []
+            for model_name in ("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3-flash-preview", "gemini-1.5-flash"):
                 try:
                     resp = client.models.generate_content(
                         model=model_name,
@@ -378,11 +379,10 @@ async def parse_multilingual_intent(
                     parsed["ai_engine"] = model_name
                     return parsed
                 except Exception as model_exc:
-                    last_exc = model_exc
-            if last_exc:
-                raise last_exc
+                    errors.append(f"{model_name}=>{type(model_exc).__name__}:{str(model_exc)[:90]}")
+            raise RuntimeError(" | ".join(errors))
         except Exception as exc:
-            intent_fallback_reason = f"{type(exc).__name__}: {str(exc)[:110]}"
+            intent_fallback_reason = str(exc)[:220]
             logger.warning(f"Gemini intent extraction failed, using local NLP: {exc}")
 
     # Deterministic Multilingual NLP fallback

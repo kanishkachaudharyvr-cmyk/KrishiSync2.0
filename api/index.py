@@ -971,6 +971,7 @@ async def _handle_voice_or_text(
             "reply": reply_text,
             "reply_audio_base64": audio_b64,
             "ai_engine": parsed.get("ai_engine", "multilingual-nlp"),
+            **({"fallback_reason": parsed["fallback_reason"]} if parsed.get("fallback_reason") else {}),
             "matches": matches,
             "action": action,
         }
