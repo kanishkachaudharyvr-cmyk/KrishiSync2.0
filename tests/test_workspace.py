@@ -137,3 +137,31 @@ def test_market_to_margin(workspace, tmp_path):
     assert response.is_success
     assert float(response.json()["margin_low"])==1900
     assert float(response.json()["margin_high"])==2300
+
+def test_forecast_visibility_and_allocation(workspace):
+    client, identity = workspace
+    owner, first, second = identity(), identity(), identity()
+    for headers, role in [(owner,"farmer"),(first,"buyer"),(second,"buyer")]:
+        enrolled=client.put("/api/me",headers=headers,json={"role":role}).json()
+        if headers==first:
+            recipient=enrolled["id"]
+    farm=client.post("/api/farms",headers=owner,json={"name":"Demo","district":"Nashik"}).json()["id"]
+    event={"farm_id":farm,"kind":"crop.create_cycle","description":"onion","observed_on":"2026-01-01","request_key":str(uuid4())}
+    cycle=client.post("/api/farm-events",headers=owner,json=event).json()["id"]
+    expense=event | {"request_key":str(uuid4()),"kind":"expense.record","description":"input",
+                     "amount_paise":500,"allocations":{cycle:500}}
+    assert client.post("/api/farm-events",headers=owner,json=expense).is_success
+    assert client.post("/api/farm-events",headers=owner,json=expense | {"allocations":{cycle:400}}).status_code==422
+    body={"request_key":str(uuid4()),"base_version":0,"variety":"red","earliest":"2027-01-01",
+          "latest":"2027-01-10","minimum_kg":100,"expected_kg":120,"maximum_kg":150,
+          "quality":"unsorted","assumptions":"regular irrigation","visibility":"selected","buyer_id":recipient}
+    path=f"/api/cycles/{cycle}/forecast"
+    assert client.post(path,headers=owner,json=body).json()=={"version":1}
+    assert client.post(path,headers=owner,json=body).json()=={"version":1}
+    assert client.post(path,headers=owner,json=body | {"request_key":str(uuid4())}).status_code==409
+    assert client.get("/api/harvest-forecasts",headers=first).json()[0]["farm_id"] is None
+    assert client.get("/api/harvest-forecasts",headers=second).json()==[]
+    assert client.post(path,headers=owner,json=body | {"request_key":str(uuid4()),"base_version":1,
+                       "visibility":"withdrawn","buyer_id":None}).is_success
+    assert client.get("/api/harvest-forecasts",headers=first).json()==[]
+

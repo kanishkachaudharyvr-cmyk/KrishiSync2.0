@@ -131,7 +131,7 @@ def append_event(event: Event, owner: str = Depends(farmer)):
 def timeline(farm_id: UUID, owner: str = Depends(farmer)):
     with database().connect() as conn:
         return conn.execute(text("""
-            select e.version,e.kind,e.description,e.amount_paise,e.observed_on,e.recorded_at,e.provenance
+            select e.id,e.version,e.kind,e.description,e.amount_paise,e.observed_on,e.recorded_at,e.provenance
             from farm_events e join farms f on f.id=e.farm_id
             where f.owner=:owner and f.id=:id order by e.version desc
         """), {"owner": owner, "id": str(farm_id)}).mappings().all()
@@ -150,7 +150,7 @@ def market_estimate(market: str, crop: str, horizon: Literal["7","14","30"] = "7
 
 @app.get("/api/farms/{farm_id}/simulation")
 def simulate(farm_id: UUID, crop: str, market: str, low_kg: int, high_kg: int,
-             horizon: Literal["7","14","30"] = "7", owner: str = Depends(farmer)):
+             horizon: Literal["7","14","30"] = "7", owner: str = Depends(farmer), cycle_id: UUID | None = None):
     from decimal import Decimal
     if not 0 <= low_kg <= high_kg <= 10**9:
         raise HTTPException(422,"Invalid saleable quantity range")
@@ -159,6 +159,13 @@ def simulate(farm_id: UUID, crop: str, market: str, low_kg: int, high_kg: int,
             select coalesce(sum(e.amount_paise),0) from farms f left join farm_events e on f.id=e.farm_id
             where f.id=:id and f.owner=:owner group by f.id
         """), {"id":str(farm_id),"owner":owner}).scalar_one_or_none()
+        if cycle_id:
+            costs = conn.scalar(text("""
+                select coalesce(sum(s.paise),0) from farm_events c join farms f on f.id=c.farm_id
+                left join expense_shares s on s.cycle_id=c.id where c.kind='crop.create_cycle'
+                and c.id=:cycle and f.id=:farm and f.owner=:owner and lower(c.description)=lower(:crop)
+                group by c.id
+            """), {"cycle":str(cycle_id),"farm":str(farm_id),"owner":owner,"crop":crop})
     if costs is None:
         raise HTTPException(404,"Farm unavailable")
     result = market_estimate(market,crop,horizon,owner)
@@ -167,4 +174,22 @@ def simulate(farm_id: UUID, crop: str, market: str, low_kg: int, high_kg: int,
     expenses = Decimal(str(costs))/100
     return result | {"margin_low":round(Decimal(str(result["low"]))*low_kg-expenses,2),
                      "margin_high":round(Decimal(str(result["high"]))*high_kg-expenses,2),
-                     "assumptions":"User-provided saleable kilograms, all recorded farm expenses, no additional costs."}
+                     "expense_scope":"allocated cycle expenses" if cycle_id else "whole farm",
+                     "assumptions":"User-provided saleable kilograms, recorded expenses in selected scope, no additional costs."}
+
+from service.harvest import Forecast, forecasts, save_forecast
+
+
+@app.post("/api/cycles/{cycle}/forecast")
+def write_forecast(cycle: UUID, body: Forecast, owner: str = Depends(farmer)):
+    with database().begin() as conn:
+        return save_forecast(conn, owner, cycle, body)
+
+
+@app.get("/api/harvest-forecasts")
+def read_forecasts(user: str = Depends(subject)):
+    with database().connect() as conn:
+        role = conn.scalar(text("select role from accounts where id=:id"), {"id":user})
+        if role not in ("buyer","farmer"):
+            raise HTTPException(403,"Farmer or buyer enrollment required")
+        return forecasts(conn,user,role)

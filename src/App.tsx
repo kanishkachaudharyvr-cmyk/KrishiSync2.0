@@ -53,6 +53,20 @@ export default function App() {
       const rows: Farm[] = await api("farms"); setFarms(rows);
       setMessage(rows.map(row => row.name + ", " + row.district).join(". ") || result.empty);
     } else {
+      if (result.action === "forecast.save" || result.action === "forecast.visibility") {
+        if (!farmId) {setMessage("Select the farm first.");return;}
+        const timeline: {id:string;kind:string;description:string}[]=await api("farms/"+farmId+"/timeline");
+        const cycles=timeline.filter(c=>c.kind==="crop.create_cycle" && c.description.toLowerCase()===result.crop.toLowerCase());
+        if(cycles.length!==1){setMessage("A single matching crop cycle is required for this command.");return;}
+        const plans=await api("harvest-forecasts");
+        const previous=plans.find((p:{cycle_id:string})=>p.cycle_id===cycles[0].id);
+        if (!previous && result.action==="forecast.visibility"){setMessage("Save a forecast first.");return;}
+        const key=crypto.randomUUID();
+        const body={...previous,...result.entities,base_version:previous?.version??0,request_key:key,buyer_id:null};
+        setPending({path:"cycles/"+cycles[0].id+"/forecast",body,key});
+        setMessage([cycles[0].description,body.variety,body.earliest,body.latest,body.minimum_kg+" / "+body.expected_kg+" / "+body.maximum_kg+" kg",body.quality,body.assumptions,body.visibility].join(" · "));
+        return;
+      }
       if (result.action === "market.predict_price" || result.action === "twin.run_simulation") {
         const query=new URLSearchParams(result.entities);
         const simulate=result.action==="twin.run_simulation";
@@ -87,7 +101,7 @@ export default function App() {
     const Provider = browser.SpeechRecognition || browser.webkitSpeechRecognition;
     if (!Provider) {setMessage("Speech recognition unavailable. Type your command below."); return;}
     const recognition = new Provider(); recognition.lang = lang;
-    recognition.onresult = event => {const value = event.results[0][0].transcript; setCommand(value);};
+    recognition.onresult = event => {setPending(null);const value = event.results[0][0].transcript; setCommand(value);};
     recognition.onerror = () => setMessage("Recognition failed. Type the command or try again.");
     recognition.onend = () => setMic(null);
     recognition.start(); setMic(recognition);
@@ -107,6 +121,7 @@ export default function App() {
       <p>{lang==="mr-IN" ? "पीक नोंदवा कांदा दिनांक 2026-01-01 · खर्च 3000 रुपये खत दिनांक 2026-01-02 · शेताची नोंद दाखवा" : "Record crop onion on 2026-01-01 · Record expense 3000 rupees fertilizer on 2026-01-02 · Show farm timeline"}</p>
       {farms.length>0 && <label>Active farm<select value={farmId} onChange={e=>{setFarmId(e.target.value);setPending(null);}}><option value="">Select farm</option>{farms.map(f=><option key={f.id} value={f.id}>{f.name} · {f.district}</option>)}</select></label>}
       <p>{lang==="mr-IN" ? "भाव onion बाजार nashik दिवस 7 · अंदाज 100 ते 120 किलो onion बाजार nashik दिवस 7" : "Price onion at Nashik in 7 days · Simulate 100 to 120 kg onion at Nashik in 7 days"}</p>
+      <details><summary>Harvest forecast commands</summary><p>Forecast onion variety red from 2027-01-01 to 2027-01-10 kg 100 120 150 quality unsorted assuming normal rainfall</p><p>Publish forecast onion · Withdraw forecast onion</p><p>कापणी अंदाज कांदा ते लाल दिनांक 2027-01-01 ते 2027-01-10 किलो 100 120 150 गुणवत्ता सामान्य गृहीतक नियमित पाऊस</p></details>
       <p>Your browser may send microphone audio to its speech provider. Review the transcript before submitting.</p>
       <button disabled={busy} onClick={()=>mic ? mic.stop() : listen()}>{mic ? "Recording · stop" : "Use microphone"}</button>
       <form onSubmit={e=>{e.preventDefault();void run(()=>submit(command));}}><label>Command <input required maxLength={300} value={command} onChange={e=>{setCommand(e.target.value);setPending(null);}}/></label><button disabled={busy || !!mic}>Submit command</button></form>

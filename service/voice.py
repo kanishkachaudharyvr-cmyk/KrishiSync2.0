@@ -17,6 +17,21 @@ def resolve(command: Command):
         return {"action": "farm.list", "empty": "शेते उपलब्ध नाहीत." if marathi else "No farms registered."}
     if value.casefold() == ("शेताची नोंद दाखवा" if marathi else "show farm timeline"):
         return {"action": "twin.timeline"}
+    harvest_pattern = (
+        r"कापणी अंदाज (.+?) ते (.+?) दिनांक (\d{4}-\d{2}-\d{2}) ते (\d{4}-\d{2}-\d{2}) किलो (\d+) (\d+) (\d+) गुणवत्ता (.+?) गृहीतक (.+)"
+        if marathi else
+        r"forecast (.+?) variety (.+?) from (\d{4}-\d{2}-\d{2}) to (\d{4}-\d{2}-\d{2}) kg (\d+) (\d+) (\d+) quality (.+?) assuming (.+)"
+    )
+    forecast = re.fullmatch(harvest_pattern,value,re.I)
+    if forecast:
+        crop,variety,start,end,low,mid,high,quality,assumptions = forecast.groups()
+        return {"action":"forecast.save","crop":crop,"entities":{"variety":variety,"earliest":start,
+                "latest":end,"minimum_kg":int(low),"expected_kg":int(mid),"maximum_kg":int(high),
+                "quality":quality,"assumptions":assumptions,"visibility":"private"},"reply":value}
+    publication = re.fullmatch(r"(प्रकाशित करा|मागे घ्या) (.+)" if marathi else r"(publish|withdraw) forecast (.+)",value,re.I)
+    if publication:
+        return {"action":"forecast.visibility","crop":publication[2],"entities":{
+                "visibility":"buyers" if publication[1].casefold() in ("publish","प्रकाशित करा") else "withdrawn"},"reply":value}
     price = re.fullmatch(r"भाव (.+?) बाजार (.+?) दिवस (7|14|30)" if marathi else r"price (.+?) at (.+?) in (7|14|30) days", value, re.I)
     if price:
         crop,market,horizon=price.groups()
