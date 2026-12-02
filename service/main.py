@@ -118,3 +118,53 @@ def list_farms(owner: str = Depends(farmer)):
     with database().connect() as conn:
         return conn.execute(text("select id,name,district from farms where owner=:owner order by name,id"),
                             {"owner": owner}).mappings().all()
+
+from service.farm_state import Event, record
+
+
+@app.post("/api/farm-events", status_code=201)
+def append_event(event: Event, owner: str = Depends(farmer)):
+    return record(database(), owner, event)
+
+
+@app.get("/api/farms/{farm_id}/timeline")
+def timeline(farm_id: UUID, owner: str = Depends(farmer)):
+    with database().connect() as conn:
+        return conn.execute(text("""
+            select e.version,e.kind,e.description,e.amount_paise,e.observed_on,e.recorded_at,e.provenance
+            from farm_events e join farms f on f.id=e.farm_id
+            where f.owner=:owner and f.id=:id order by e.version desc
+        """), {"owner": owner, "id": str(farm_id)}).mappings().all()
+
+@app.get("/api/market/estimate")
+def market_estimate(market: str, crop: str, horizon: Literal["7","14","30"] = "7", owner: str = Depends(farmer)):
+    from datetime import date
+    from service.market import estimate
+    with database().connect() as conn:
+        rows = conn.execute(text("""
+            select day,price_per_kg,source from mandi_prices where market=:market and crop=:crop
+            order by day desc limit 730
+        """), {"market":market.strip().casefold(), "crop":crop.strip().casefold()}).all()
+    series = {date.fromisoformat(str(day)):price for day,price,_ in rows}
+    return estimate(series, int(horizon), date.today()) | {"sources":sorted({r.source for r in rows})}
+
+@app.get("/api/farms/{farm_id}/simulation")
+def simulate(farm_id: UUID, crop: str, market: str, low_kg: int, high_kg: int,
+             horizon: Literal["7","14","30"] = "7", owner: str = Depends(farmer)):
+    from decimal import Decimal
+    if not 0 <= low_kg <= high_kg <= 10**9:
+        raise HTTPException(422,"Invalid saleable quantity range")
+    with database().connect() as conn:
+        costs = conn.execute(text("""
+            select coalesce(sum(e.amount_paise),0) from farms f left join farm_events e on f.id=e.farm_id
+            where f.id=:id and f.owner=:owner group by f.id
+        """), {"id":str(farm_id),"owner":owner}).scalar_one_or_none()
+    if costs is None:
+        raise HTTPException(404,"Farm unavailable")
+    result = market_estimate(market,crop,horizon,owner)
+    if result["status"] != "experimental_baseline":
+        return result
+    expenses = Decimal(str(costs))/100
+    return result | {"margin_low":round(Decimal(str(result["low"]))*low_kg-expenses,2),
+                     "margin_high":round(Decimal(str(result["high"]))*high_kg-expenses,2),
+                     "assumptions":"User-provided saleable kilograms, all recorded farm expenses, no additional costs."}

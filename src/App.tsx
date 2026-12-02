@@ -1,6 +1,7 @@
-﻿import { useState } from "react";
+import { useState } from "react";
 
 type Farm = { id: string; name: string; district: string };
+type Pending = { path: string; body: Record<string, unknown>; key: string };
 type Recognition = {
   lang: string; start(): void; stop(): void;
   onresult: ((event: { results: { transcript: string }[][] }) => void) | null;
@@ -17,7 +18,8 @@ export default function App() {
   const [lang, setLang] = useState("en-IN");
   const [mic, setMic] = useState<Recognition | null>(null);
   const [busy, setBusy] = useState(false);
-  const [pending, setPending] = useState<{name: string; district: string; key: string} | null>(null);
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [farmId, setFarmId] = useState("");
   async function run(task: () => Promise<void>) {
     setBusy(true);
     try { await task(); } catch (e) { setMessage(e instanceof Error ? e.message : "Request failed"); }
@@ -51,7 +53,32 @@ export default function App() {
       const rows: Farm[] = await api("farms"); setFarms(rows);
       setMessage(rows.map(row => row.name + ", " + row.district).join(". ") || result.empty);
     } else {
-      if (result.action === "farm.create") setPending({...result.entities,key:crypto.randomUUID()});
+      if (result.action === "market.predict_price" || result.action === "twin.run_simulation") {
+        const query=new URLSearchParams(result.entities);
+        const simulate=result.action==="twin.run_simulation";
+        if (simulate && !farmId) {setMessage("List your farms and select one first.");return;}
+        const data=await api((simulate?"farms/"+farmId+"/simulation":"market/estimate")+"?"+query);
+        const mr=lang==="mr-IN";
+        if (data.status==="missing_history") setMessage(mr?"बाजारभावाची नोंद उपलब्ध नाही.":"No recorded market prices for this series.");
+        else if (data.status!=="experimental_baseline") setMessage((mr?"शेवटची नोंद ":"Latest observation ")+data.as_of+" · ₹"+data.last_inr_per_kg+"/kg. "+(mr?"अंदाजासाठी पुरेशी ताजी माहिती नाही.":"Insufficient fresh history for an estimate."));
+        else setMessage((mr?"प्रायोगिक अंदाज ":"Experimental estimate ")+data.as_of+" · ₹"+data.low+"–"+data.high+"/kg. "+
+          (simulate?(mr?"नोंदवलेला खर्च वजा केल्यावर ":"After recorded farm expenses ")+ "₹"+data.margin_low+"–"+data.margin_high+". ":"")+
+          (mr?"स्रोत ":"Sources ")+data.sources.join(", "));
+        return;
+      }
+      if (result.action === "farm.create") setPending({path:"farms",body:result.entities,key:crypto.randomUUID()});
+      if (["expense.record","crop.create_cycle","twin.timeline"].includes(result.action)) {
+        const available: Farm[] = await api("farms"); setFarms(available);
+        const selected = available.find(f=>f.id===farmId) ?? (available.length===1 ? available[0] : null);
+        if (!selected) { setMessage("Select a registered farm, then submit again."); return; }
+        if (result.action==="twin.timeline") {
+          const events: {observed_on:string;description:string;amount_paise:number|null}[] = await api("farms/"+selected.id+"/timeline");
+          setMessage(events.map(e=>e.observed_on+" "+e.description+(e.amount_paise===null?"":" ₹"+e.amount_paise/100)).join(". ") || "No recorded observations."); return;
+        }
+        const key=crypto.randomUUID();
+        setPending({path:"farm-events",body:{...result.entities,farm_id:selected.id,request_key:key},key});
+        setMessage(selected.name+" · "+result.reply); return;
+      }
       setMessage(result.reply);
     }
   }
@@ -77,10 +104,13 @@ export default function App() {
       <h2>KrishiVoice</h2><label>Command language <select disabled={!!mic || busy} value={lang} onChange={e=>{setLang(e.target.value);setCommand("");setPending(null);setMessage("");}}>
       <option value="en-IN">English</option><option value="mr-IN">मराठी</option></select></label>
       <p>{lang==="mr-IN" ? "माझी शेते दाखवा · शेत नोंदवा सह्याद्री जिल्हा नाशिक" : "List my farms · Create farm Sahyadri in Nashik"}</p>
+      <p>{lang==="mr-IN" ? "पीक नोंदवा कांदा दिनांक 2026-01-01 · खर्च 3000 रुपये खत दिनांक 2026-01-02 · शेताची नोंद दाखवा" : "Record crop onion on 2026-01-01 · Record expense 3000 rupees fertilizer on 2026-01-02 · Show farm timeline"}</p>
+      {farms.length>0 && <label>Active farm<select value={farmId} onChange={e=>{setFarmId(e.target.value);setPending(null);}}><option value="">Select farm</option>{farms.map(f=><option key={f.id} value={f.id}>{f.name} · {f.district}</option>)}</select></label>}
+      <p>{lang==="mr-IN" ? "भाव onion बाजार nashik दिवस 7 · अंदाज 100 ते 120 किलो onion बाजार nashik दिवस 7" : "Price onion at Nashik in 7 days · Simulate 100 to 120 kg onion at Nashik in 7 days"}</p>
       <p>Your browser may send microphone audio to its speech provider. Review the transcript before submitting.</p>
       <button disabled={busy} onClick={()=>mic ? mic.stop() : listen()}>{mic ? "Recording · stop" : "Use microphone"}</button>
       <form onSubmit={e=>{e.preventDefault();void run(()=>submit(command));}}><label>Command <input required maxLength={300} value={command} onChange={e=>{setCommand(e.target.value);setPending(null);}}/></label><button disabled={busy || !!mic}>Submit command</button></form>
-      {pending && <button disabled={busy} onClick={()=>void run(async()=>{await api("farms","POST",{name:pending.name,district:pending.district},pending.key);setPending(null);setMessage(lang==="mr-IN"?"शेत नोंदवले.":"Farm registered.");})}>{lang==="mr-IN"?"नोंदणीची पुष्टी करा":"Confirm registration"}</button>}
+      {pending && <button disabled={busy} onClick={()=>void run(async()=>{await api(pending.path,"POST",pending.body,pending.key);setPending(null);setMessage(lang==="mr-IN"?"नोंद जतन केली.":"Record saved.");})}>{lang==="mr-IN"?"पुष्टी करा":"Confirm details"}</button>}
       <ul>{farms.map(f=><li key={f.id}>{f.name} · {f.district}</li>)}</ul>
       <button disabled={!message} onClick={()=>{const synth=window.speechSynthesis;const voice=synth?.getVoices().find(v=>v.lang.split("-")[0]===lang.split("-")[0]);if(!voice){setMessage("Selected speech voice unavailable. Use the text response.");return;}const speech=new SpeechSynthesisUtterance(message);speech.voice=voice;speech.lang=lang;synth.cancel();synth.speak(speech);}}>Read response</button>
     </section>}<p role="status">{message}</p></main>;

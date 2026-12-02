@@ -98,3 +98,42 @@ def test_transcripts(workspace):
     assert client.get("/api/farms",headers=farmer).json() == []
     result = client.post("/api/voice/resolve",headers=farmer,json={"language":"mr-IN","transcript":"?"})
     assert result.json()["action"] is None
+
+def test_farm_events(workspace):
+    client, identity = workspace
+    owner, stranger = identity(), identity()
+    for headers in [owner,stranger]:
+        client.put("/api/me",headers=headers,json={"role":"farmer"})
+    farm = client.post("/api/farms",headers=owner,json={"name":"Onion plot","district":"Nashik"}).json()
+    event = {"farm_id":farm["id"],"request_key":str(uuid4()),"kind":"expense.record",
+             "description":"Fertilizer","observed_on":"2026-01-01","amount_paise":300000}
+    assert client.post("/api/farm-events",headers=stranger,json=event).status_code == 404
+    result = client.post("/api/farm-events",headers=owner,json=event)
+    assert result.status_code == 201
+    assert client.post("/api/farm-events",headers=owner,json=event).json() == result.json()
+    url = "/api/farms/"+farm["id"]+"/timeline"
+    assert client.get(url,headers=stranger).json() == []
+    assert client.get(url,headers=owner).json()[0]["amount_paise"] == 300000
+
+def test_market_to_margin(workspace, tmp_path):
+    from datetime import date, timedelta
+    from service.market import ingest
+    client, identity = workspace
+    headers = identity()
+    client.put("/api/me",headers=headers,json={"role":"farmer"})
+    farm = client.post("/api/farms",headers=headers,json={"name":"Synthetic plot","district":"Nashik"}).json()
+    query = {"crop":"onion","market":"nashik","horizon":"7"}
+    assert client.get("/api/market/estimate",headers=headers,params=query).json()["status"] == "missing_history"
+    history = tmp_path/"fixture.csv"
+    dates = [date.today()-timedelta(days=n) for n in range(180)]
+    history.write_text("market,crop,day,source,source_unit,source_price\n"+"".join(
+        f"Nashik,onion,{day},synthetic-test,INR/quintal,2000\n" for day in dates))
+    ingest(main.database(),history)
+    ingest(main.database(),history)
+    event={"farm_id":farm["id"],"kind":"expense.record","description":"Test input","amount_paise":10000,
+           "observed_on":str(date.today()),"request_key":str(uuid4())}
+    assert client.post("/api/farm-events",headers=headers,json=event).is_success
+    response=client.get("/api/farms/"+farm["id"]+"/simulation",headers=headers,params=query | {"low_kg":100,"high_kg":120})
+    assert response.is_success
+    assert float(response.json()["margin_low"])==1900
+    assert float(response.json()["margin_high"])==2300

@@ -1,12 +1,12 @@
-# KrishiSync pilot architecture
+﻿# KrishiSync pilot architecture
 
-The replacement API is independently runnable. Vercel and the frontend still target the legacy service.
+The React workspace and the repository Vercel configuration target the same FastAPI application. The live deployment revision is unverified.
 
 React ? FastAPI ? PostgreSQL
            ?
     verified Supabase JWT
 
-Accounts store the provider subject and server-assigned role. Farms reference their owning account. A farmer role dependency and an owner-filtered query protect the farm collection. Self-enrollment accepts farmer, buyer and consumer. Provision administrators separately. Apply migrations/001_accounts_farms.sql once to an empty PostgreSQL database.
+Accounts store the provider subject and server-assigned role. Farms reference their owning account. A farmer role dependency and an owner-filtered query protect the farm collection. Self-enrollment accepts farmer, buyer and consumer. Provision administrators separately. Apply the numbered SQL migrations in ascending order.
 
 ## Local execution
 
@@ -18,4 +18,7 @@ GET /api/health checks process liveness. GET /api/ready checks database connecti
 Browser → React farmer workspace → /api → service.main → PostgreSQL
 Browser → configured HTTPS authentication issuer → short-lived access token
 
-The Vercel Python entry point now imports the same API as local Uvicorn. Run all numbered migrations in order on an existing database. Fresh Compose volumes initialize both automatically. Supply VITE_AUTH_ISSUER and VITE_AUTH_PUBLIC_KEY before building Vite. Use a provider publishable key. Run npm ci and npm run dev for the frontend. The development proxy forwards /api to localhost:8000. POST /api/voice/resolve validates the authenticated farmer and resolves a transcript without mutating records.
+The Vercel Python entry point now imports the same API as local Uvicorn. Run all numbered migrations in order on an existing database. Fresh Compose volumes initialize all migrations automatically. Supply VITE_AUTH_ISSUER and VITE_AUTH_PUBLIC_KEY before building Vite. Use a provider publishable key. Run npm ci and npm run dev for the frontend. The development proxy forwards /api to localhost:8000. POST /api/voice/resolve validates the authenticated farmer and resolves a transcript without mutating records.
+
+Apply migrations 001 through 004 in order. POST /api/farm-events appends a dated entry. GET /api/farms/{id}/timeline returns private history. GET /api/market/estimate returns the available baseline evaluation. GET /api/farms/{id}/simulation combines it with recorded farm expenses. Run python -m pytest with pytest and httpx installed. TEST_POSTGRES_URL can identify a disposable PostgreSQL database where the suite creates and drops its own schemas.
+
