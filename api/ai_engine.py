@@ -34,6 +34,10 @@ CROP_SYNONYMS = {
 }
 
 
+def _clean_env(name: str) -> str:
+    return os.getenv(name, "").strip().strip('"').strip("'")
+
+
 def _strip_data_url(data_url: str) -> tuple[bytes, str]:
     if data_url.startswith("data:"):
         header, b64 = data_url.split(",", 1)
@@ -168,7 +172,8 @@ async def analyze_crop_image(
     crop_hint: str = "",
     farmer_note: str = "",
 ) -> Dict[str, Any]:
-    gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
+    gemini_key = _clean_env("GEMINI_API_KEY")
+    fallback_reason = "no_key" if not gemini_key else ""
     if gemini_key:
         try:
             from google import genai
@@ -196,31 +201,47 @@ async def analyze_crop_image(
                 '  "retake_reason": "empty string if good, otherwise short actionable instruction to retake"\n'
                 "}"
             )
-            response = client.models.generate_content(
-                model="gemini-2.5-flash",
-                contents=[
-                    types.Part.from_bytes(data=image_bytes, mime_type=mime_type),
-                    prompt,
-                ],
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    temperature=0.2,
-                ),
-            )
-            parsed = json.loads(response.text)
-            conf = float(parsed.get("confidence", 0.85))
-            parsed["confidence"] = round(max(0.0, min(1.0, conf)), 2)
-            parsed["retake_recommended"] = bool(parsed.get("retake_recommended")) or conf < 0.72
-            if parsed["retake_recommended"] and not parsed.get("retake_reason"):
-                parsed["retake_reason"] = "Low grading confidence (<72%) — retake photo in daylight."
-            parsed.setdefault("retake_reason", "")
-            parsed["estimated_ai_cost_inr"] = 0.02
-            parsed["analysis_mode"] = "gemini-2.5-flash-vision"
-            return parsed
+            last_exc = None
+            for model_name in ("gemini-2.5-flash", "gemini-2.0-flash"):
+                try:
+                    response = client.models.generate_content(
+                        model=model_name,
+                        contents=[
+                            types.Part.from_bytes(data=image_bytes, mime_type=mime_type),
+                            prompt,
+                        ],
+                        config=types.GenerateContentConfig(
+                            response_mime_type="application/json",
+                            temperature=0.2,
+                        ),
+                    )
+                    raw_text = (response.text or "").strip()
+                    if raw_text.startswith("```"):
+                        raw_text = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_text, flags=re.DOTALL).strip()
+                    parsed = json.loads(raw_text)
+                    if isinstance(parsed, list) and parsed:
+                        parsed = parsed[0]
+                    conf = float(parsed.get("confidence", 0.85))
+                    parsed["confidence"] = round(max(0.0, min(1.0, conf)), 2)
+                    parsed["retake_recommended"] = bool(parsed.get("retake_recommended")) or conf < 0.72
+                    if parsed["retake_recommended"] and not parsed.get("retake_reason"):
+                        parsed["retake_reason"] = "Low grading confidence (<72%) — retake photo in daylight."
+                    parsed.setdefault("retake_reason", "")
+                    parsed["estimated_ai_cost_inr"] = 0.02
+                    parsed["analysis_mode"] = f"{model_name}-vision"
+                    return parsed
+                except Exception as model_exc:
+                    last_exc = model_exc
+            if last_exc:
+                raise last_exc
         except Exception as exc:
+            fallback_reason = f"{type(exc).__name__}: {str(exc)[:110]}"
             logger.warning(f"Gemini vision failed, falling back to local CV inspector: {exc}")
 
-    return _local_cv_inspect_image(image_bytes, crop_hint=crop_hint)
+    res = _local_cv_inspect_image(image_bytes, crop_hint=crop_hint)
+    if fallback_reason:
+        res["fallback_reason"] = fallback_reason
+    return res
 
 
 async def transcribe_speech_sarvam(audio_file_path: str, language_hint: str = "unknown") -> Optional[str]:
@@ -317,7 +338,8 @@ async def parse_multilingual_intent(
     Uses Gemini 2.5 Flash structured JSON output when GEMINI_API_KEY is available,
     otherwise uses deterministic multilingual NLP rules covering Hindi, Marathi, Gujarati, and English.
     """
-    gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
+    gemini_key = _clean_env("GEMINI_API_KEY")
+    intent_fallback_reason = ""
     if gemini_key:
         try:
             from google import genai
@@ -338,18 +360,29 @@ async def parse_multilingual_intent(
                 '  "reply": "helpful 1-2 sentence spoken response in target language"\n'
                 "}"
             )
-            resp = client.models.generate_content(
-                model="gemini-2.5-flash",
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    temperature=0.1,
-                ),
-            )
-            parsed = json.loads(resp.text)
-            parsed["ai_engine"] = "gemini-2.5-flash"
-            return parsed
+            last_exc = None
+            for model_name in ("gemini-2.5-flash", "gemini-2.0-flash"):
+                try:
+                    resp = client.models.generate_content(
+                        model=model_name,
+                        contents=prompt,
+                        config=types.GenerateContentConfig(
+                            response_mime_type="application/json",
+                            temperature=0.1,
+                        ),
+                    )
+                    raw_text = (resp.text or "").strip()
+                    if raw_text.startswith("```"):
+                        raw_text = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_text, flags=re.DOTALL).strip()
+                    parsed = json.loads(raw_text)
+                    parsed["ai_engine"] = model_name
+                    return parsed
+                except Exception as model_exc:
+                    last_exc = model_exc
+            if last_exc:
+                raise last_exc
         except Exception as exc:
+            intent_fallback_reason = f"{type(exc).__name__}: {str(exc)[:110]}"
             logger.warning(f"Gemini intent extraction failed, using local NLP: {exc}")
 
     # Deterministic Multilingual NLP fallback
@@ -381,4 +414,5 @@ async def parse_multilingual_intent(
         "price_per_kg": price,
         "reply": "",
         "ai_engine": "multilingual-nlp",
+        **({"fallback_reason": intent_fallback_reason} if intent_fallback_reason else {}),
     }

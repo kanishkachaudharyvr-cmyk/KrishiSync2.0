@@ -141,12 +141,17 @@ _AGMARKNET_CACHE: Dict[str, tuple[float, Dict[str, Any]]] = {}
 
 
 def get_ogd_api_key() -> str:
-    return (os.getenv("DATA_GOV_IN_API_KEY") or os.getenv("DATA_GOV_API_KEY") or "").strip()
+    return (os.getenv("DATA_GOV_IN_API_KEY") or os.getenv("DATA_GOV_API_KEY") or "").strip().strip('"').strip("'")
+
+
+_LAST_OGD_STATUS = ""
 
 
 async def fetch_agmarknet_price(crop_name: str, state: str = "Maharashtra") -> Optional[Dict[str, Any]]:
+    global _LAST_OGD_STATUS
     api_key = get_ogd_api_key()
     if not api_key:
+        _LAST_OGD_STATUS = "no_key"
         return None
 
     commodity = crop_name.title()
@@ -170,24 +175,29 @@ async def fetch_agmarknet_price(crop_name: str, state: str = "Maharashtra") -> O
         return cached[1]
 
     url = "https://api.data.gov.in/resource/9ef84268-d588-465a-a308-a864a43d0070"
-    district_candidates = ["Nashik", "Nasik", ""] if (state.lower() == "maharashtra" and commodity == "Onion") else [""]
+    filter_attempts = [
+        {"filters[state]": state, "filters[district]": d, "filters[commodity]": commodity}
+        for d in (["Nashik", "Nasik", ""] if (state.lower() == "maharashtra" and commodity == "Onion") else [""])
+    ]
+    filter_attempts.append({"filters[commodity]": commodity})
 
     try:
-        async with httpx.AsyncClient(timeout=6.0) as client:
-            for district in district_candidates:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            for extra_filters in filter_attempts:
                 params: Dict[str, Any] = {
                     "api-key": api_key,
                     "format": "json",
-                    "limit": 10,
-                    "filters[commodity]": commodity,
-                    "filters[state]": state,
+                    "limit": 15,
+                    **{k: v for k, v in extra_filters.items() if v},
                 }
-                if district:
-                    params["filters[district]"] = district
-                resp = await client.get(url, params=params)
+                resp = await asyncio.wait_for(client.get(url, params=params), timeout=10.0)
                 if resp.status_code != 200:
+                    _LAST_OGD_STATUS = f"http_{resp.status_code}"
                     continue
-                records = resp.json().get("records", [])
+                payload = resp.json()
+                records = payload.get("records", [])
+                if not records:
+                    _LAST_OGD_STATUS = "empty_records"
                 for rec in records:
                     modal = float(rec.get("modal_price", 0) or 0)
                     if modal > 0:
@@ -200,9 +210,11 @@ async def fetch_agmarknet_price(crop_name: str, state: str = "Maharashtra") -> O
                             "arrival_date": str(rec.get("arrival_date") or ""),
                             "source": "agmarknet-live",
                         }
+                        _LAST_OGD_STATUS = "ok"
                         _AGMARKNET_CACHE[cache_key] = (now, res)
                         return res
     except Exception as exc:
+        _LAST_OGD_STATUS = f"{type(exc).__name__}: {str(exc)[:90]}"
         logger.warning(f"Agmarknet lookup failed: {exc}")
     return None
 
@@ -347,6 +359,7 @@ async def compute_arbitrage(
         "mandi_market": agmark["market"] if agmark else f"{state} Sample Benchmark",
         "mandi_arrival_date": agmark["arrival_date"] if agmark else "",
         "is_sample_benchmark": agmark is None,
+        **({"ogd_status": _LAST_OGD_STATUS} if agmark is None and _LAST_OGD_STATUS else {}),
         "weather": weather,
         "channels": [
             {
