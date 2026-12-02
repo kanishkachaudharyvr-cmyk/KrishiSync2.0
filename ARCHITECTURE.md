@@ -22,3 +22,10 @@ The Vercel Python entry point now imports the same API as local Uvicorn. Run all
 
 Apply migrations 001 through 004 in order. POST /api/farm-events appends a dated entry. GET /api/farms/{id}/timeline returns private history. GET /api/market/estimate returns the available baseline evaluation. GET /api/farms/{id}/simulation combines it with recorded farm expenses. Run python -m pytest with pytest and httpx installed. TEST_POSTGRES_URL can identify a disposable PostgreSQL database where the suite creates and drops its own schemas.
 
+## Phase 3 commercial workflow
+
+Apply migrations 005 through 008 after 001 through 004. Harvest forecasts use the crop creation event as the stable cycle ID. Versions are append-only. An expense can have explicit per-cycle shares totaling its exact amount in paise. Without shares it remains a farm expense.
+
+GET /api/commerce/actions lists authorized commands and their input schemas. POST executes a validated command with confirmation and an actor-scoped request key. Requirements, quotations, seller offers, buyer acceptance, partial fulfilment, listings, carts, checkout and receipt use shared PostgreSQL transactions. Public trace pages exclude account identifiers. Set PUBLIC_ORIGIN to the canonical HTTPS application URL for QR generation. Administrator access must be provisioned outside self-enrollment.
+
+Optional CPU transcription requires service/requirements-speech.txt and a local CTranslate2 Whisper model directory in WHISPER_MODEL_DIR. POST /api/speech/transcribe accepts authenticated 16 kHz PCM16 mono recordings up to 20 seconds. A long-lived server with sufficient memory and local model storage is required for this deployment option.

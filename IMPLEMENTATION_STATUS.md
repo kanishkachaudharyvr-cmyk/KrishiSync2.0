@@ -34,3 +34,22 @@ Farmer slice extended with a private versioned activity timeline, expense and cr
 Final checkpoint: six tests passed on SQLite and six passed on PostgreSQL 19, including import replay, quintal conversion and a forecast-to-margin API journey with synthetic data. Each run emitted one TestClient deprecation warning. TypeScript and the production build passed. CI additionally targets PostgreSQL 16; a hosted CI result is pending.
 
 M6A checkpoint: seven SQLite tests passed. Crop-cycle forecast revisions use optimistic versions and scoped retry keys. Selected-buyer exposure and withdrawal passed. Expense events accept exact paise splits across cycles in the same farm. A cycle-scoped simulation uses only explicitly attributed expenses. Browser and audio verification pending.
+## Phase 3 execution record
+
+The synthetic Nashik commerce test exercises private forecast publication, buyer demand, supplier matching, seller offer, buyer acceptance, partial fulfilment, actual batches, shared stock, cart review, checkout, dispatch, receipt and trace lookup. Two distinct buyers concurrently attempted the same last four kilograms. One succeeded and one received HTTP 409. Replaying the winning request returned its original order.
+
+| Verification command | Local result |
+|---|---|
+| python -m pytest -q --basetemp=.test-artifacts with WHISPER_MODEL_DIR configured | 11 passed on SQLite |
+| Same suite with TEST_POSTGRES_URL against isolated PostgreSQL 19 | 11 passed |
+| python -m pytest browser_tests/workspaces.py -q | 1 passed, three role enrollments and reads in Edge with a fixture issuer and real API handlers |
+| tsc -b and npm run build | Passed |
+| npm run lint | Completed with ten legacy refresh warnings |
+| npm audit and python -m pip_audit --local | Zero known vulnerabilities reported |
+| Private key and common credential pattern scan | Zero matching paths in 148 historical blobs and the 89 eligible workspace paths checked at scan time |
+
+To reproduce browser verification, install Python Playwright and Edge, set VITE_AUTH_ISSUER to https://issuer.invalid/auth/v1 and VITE_AUTH_PUBLIC_KEY to fixture-public-key for a Vite build using --outDir .test-tools/browser-dist. Run the explicit browser test file. Production builds require the real public provider settings.
+
+A browser smoke test initially failed because its HTTP fixture origin did not provide secure-context crypto.randomUUID. The corrected test uses HTTPS. The real speech suite also exposed a stale model cache when the model path changed. The cache now keys on the configured model directory.
+
+Release gates remain open for hosted authentication, real market history and comparative forecast evaluation, Marathi and Hindi audio, full browser purchase journeys, organization isolation, geospatial and weather synchronization, offline sync, and operational readiness. Matching presently scores expected quantity after filtering crop, date and visibility. It does not estimate distance or quality compatibility. Administration is limited to an authorized audit query. No production deployment or business outcomes verified.

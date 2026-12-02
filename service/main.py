@@ -137,7 +137,7 @@ def timeline(farm_id: UUID, owner: str = Depends(farmer)):
         """), {"owner": owner, "id": str(farm_id)}).mappings().all()
 
 @app.get("/api/market/estimate")
-def market_estimate(market: str, crop: str, horizon: Literal["7","14","30"] = "7", owner: str = Depends(farmer)):
+def market_estimate(market: str, crop: str, horizon: Literal["7","14","30"] = "7", owner: str = Depends(farmer), variety: str | None = None, grade: str = ""):
     from datetime import date
     from service.market import estimate
     with database().connect() as conn:
@@ -145,6 +145,12 @@ def market_estimate(market: str, crop: str, horizon: Literal["7","14","30"] = "7
             select day,price_per_kg,source from mandi_prices where market=:market and crop=:crop
             order by day desc limit 730
         """), {"market":market.strip().casefold(), "crop":crop.strip().casefold()}).all()
+        if variety is not None:
+            rows=conn.execute(text("""
+                select day,modal_inr_kg,source from mandi_observations where market=:market and crop=:crop
+                and variety=:variety and grade=:grade order by day desc limit 730
+            """),{"market":market.strip().casefold(),"crop":crop.strip().casefold(),
+                  "variety":variety.strip().casefold(),"grade":grade.strip().casefold()}).all()
     series = {date.fromisoformat(str(day)):price for day,price,_ in rows}
     return estimate(series, int(horizon), date.today()) | {"sources":sorted({r.source for r in rows})}
 
@@ -193,3 +199,86 @@ def read_forecasts(user: str = Depends(subject)):
         if role not in ("buyer","farmer"):
             raise HTTPException(403,"Farmer or buyer enrollment required")
         return forecasts(conn,user,role)
+
+from service.commerce import ACTIONS, READ_ONLY, execute
+
+
+class CommerceRequest(BaseModel):
+    action: str = Field(max_length=60)
+    inputs: dict
+    request_key: UUID
+    confirmed: bool = False
+
+
+@app.get("/api/commerce/actions")
+def action_catalog(user: str = Depends(subject)):
+    with database().connect() as conn:
+        role = conn.scalar(text("select role from accounts where id=:user"),{"user":user})
+    return {name:{"fields":model.model_json_schema()["properties"],"confirmation":name not in READ_ONLY}
+            for name,(roles,model,_) in ACTIONS.items() if role in roles.split()}
+
+
+@app.post("/api/commerce/actions")
+def commerce_action(body: CommerceRequest,user: str = Depends(subject)):
+    with database().begin() as conn:
+        return execute(conn,user,body.action,body.inputs,body.request_key,body.confirmed)
+
+
+@app.get("/api/trace/{batch}")
+def trace(batch: UUID):
+    with database().connect() as conn:
+        return one_public_batch(conn,str(batch))
+
+
+def one_public_batch(conn,batch):
+    row=conn.execute(text("""
+        select b.id as batch,e.description as crop,b.harvested,'farmer-reported' as provenance,
+               'uninspected' as inspection
+        from batches b join farm_events e on e.id=b.cycle where b.id=:id
+        and exists(select 1 from allocations a where a.batch=b.id)
+    """),{"id":batch}).mappings().first()
+    if not row:
+        raise HTTPException(404,"Batch unavailable")
+    return dict(row)
+
+@app.get("/api/trace/{batch}/page", include_in_schema=False)
+def trace_page(batch: UUID):
+    from html import escape
+    from fastapi.responses import HTMLResponse
+    data=trace(batch)
+    fields="".join(f"<dt>{escape(key)}</dt><dd>{escape(str(value))}</dd>" for key,value in data.items())
+    return HTMLResponse("<!doctype html><html lang='en'><meta charset='utf-8'><meta name='viewport' content='width=device-width'><title>KrishiSync batch record</title><main><h1>Produce batch</h1><dl>"+fields+"</dl></main></html>",
+                        headers={"Content-Security-Policy":"default-src 'none'","X-Content-Type-Options":"nosniff"})
+
+
+@app.get("/api/trace/{batch}/qr")
+def trace_qr(batch: UUID):
+    import io
+    from urllib.parse import urlsplit
+    import segno
+    from fastapi.responses import Response
+    trace(batch)
+    origin=os.getenv("PUBLIC_ORIGIN","").rstrip("/")
+    parts=urlsplit(origin)
+    local=parts.scheme=="http" and parts.hostname in ("localhost","127.0.0.1")
+    if not (parts.scheme=="https" or local) or not parts.hostname or parts.username or parts.path or parts.query or parts.fragment:
+        raise HTTPException(503,"Configure the public traceability origin")
+    output=io.BytesIO()
+    segno.make(origin+"/api/trace/"+str(batch)+"/page",micro=False).save(output,kind="png",scale=6)
+    return Response(output.getvalue(),media_type="image/png")
+
+from fastapi import Request
+from starlette.concurrency import run_in_threadpool
+
+
+@app.post("/api/speech/transcribe")
+async def recognize(request: Request,user: str = Depends(subject)):
+    from service.speech import transcribe
+    if request.headers.get("content-type")!="application/octet-stream":
+        raise HTTPException(415,"Send PCM16 mono audio")
+    audio=bytearray()
+    async for chunk in request.stream():
+        if len(audio)+len(chunk)>640000:
+            raise HTTPException(413,"Recording exceeds twenty seconds")
+        audio.extend(chunk)
+    return await run_in_threadpool(transcribe,bytes(audio))

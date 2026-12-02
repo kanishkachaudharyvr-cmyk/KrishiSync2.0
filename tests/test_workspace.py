@@ -165,3 +165,81 @@ def test_forecast_visibility_and_allocation(workspace):
                        "visibility":"withdrawn","buyer_id":None}).is_success
     assert client.get("/api/harvest-forecasts",headers=first).json()==[]
 
+
+def test_commerce_and_concurrent_last_stock(workspace):
+    from concurrent.futures import ThreadPoolExecutor
+    from datetime import date,timedelta
+    from threading import Barrier
+    client,identity=workspace
+    farmer,buyer,c1,c2=(identity() for _ in range(4))
+    for headers,role in [(farmer,"farmer"),(buyer,"buyer"),(c1,"consumer"),(c2,"consumer")]:
+        assert client.put("/api/me",headers=headers,json={"role":role}).is_success
+    def act(user,action,inputs,key=None):
+        return client.post("/api/commerce/actions",headers=user,json={"action":action,"inputs":inputs,
+                           "confirmed":True,"request_key":key or str(uuid4())})
+    def ok(user,action,**inputs):
+        r=act(user,action,inputs)
+        assert r.is_success,r.text
+        return r.json()
+    now=str(date.today())
+    deadline=str(date.today()+timedelta(days=5))
+    farm=client.post("/api/farms",headers=farmer,json={"name":"Synthetic test","district":"Nashik"}).json()["id"]
+    cycle=client.post("/api/farm-events",headers=farmer,json={"farm_id":farm,"request_key":str(uuid4()),
+        "kind":"crop.create_cycle","observed_on":now,"description":"Onion"}).json()["id"]
+    plan={"base_version":0,"request_key":str(uuid4()),"variety":"Red","earliest":now,"latest":deadline,
+          "minimum_kg":8,"expected_kg":10,"maximum_kg":12,"quality":"unsorted","assumptions":"fixture","visibility":"buyers"}
+    assert client.post(f"/api/cycles/{cycle}/forecast",headers=farmer,json=plan).is_success
+    demand=ok(buyer,"create requirement",crop="onion",kg=6,max_paise=2200,deadline=deadline)["demand"]
+    assert ok(buyer,"find suppliers",demand=demand)[0]["score"]==100
+    assert ok(c1,"browse produce")==[]
+    agreement=ok(buyer,"request quotation",demand=demand,cycle=cycle,kg=6,paise=2000)["agreement"]
+    assert act(buyer,"offer agreement",{"agreement":agreement}).status_code==403
+    assert act(buyer,"accept agreement",{"agreement":agreement}).status_code==409
+    ok(farmer,"offer agreement",agreement=agreement)
+    ok(buyer,"accept agreement",agreement=agreement)
+    batch=ok(farmer,"record harvest",cycle=cycle,harvested=now,actual_kg=12,saleable_kg=10,observations="fixture")["batch"]
+    assert act(farmer,"publish batch",{"batch":batch,"kg":5,"price_paise":2100}).status_code==409
+    for kg in (2,4):
+        ok(farmer,"fulfil agreement",agreement=agreement,batch=batch,kg=kg)
+    ok(farmer,"publish batch",batch=batch,kg=4,price_paise=2100)
+    barrier=Barrier(2)
+    inputs={"batch":batch,"kg":4,"price_paise":2100}
+    def buy(user):
+        key=str(uuid4())
+        barrier.wait(timeout=5)
+        return act(user,"confirm checkout",inputs,key),key,user
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes=list(pool.map(buy,[c1,c2]))
+    assert sorted(r.status_code for r,_,_ in outcomes)==[200,409]
+    r,key,user=next(x for x in outcomes if x[0].is_success)
+    assert act(user,"confirm checkout",inputs,key).json()==r.json()
+    assert len(ok(user,"list orders"))==1
+    assert ok(user,"browse produce")==[]
+    assert client.get("/api/trace/"+batch).json()["crop"]=="Onion"
+    more=ok(farmer,"record harvest",cycle=cycle,harvested=now,actual_kg=3,saleable_kg=3,observations="second fixture")["batch"]
+    ok(farmer,"publish batch",batch=more,kg=3,price_paise=2200)
+    item={"batch":more,"kg":2,"price_paise":2200}
+    ok(c1,"set cart item",**item)
+    assert ok(c1,"view cart")==[item]
+    assert act(c1,"checkout cart",{"items":[item | {"kg":1}]}).status_code==409
+    cart_order=ok(c1,"checkout cart",items=[item])
+    allocation=cart_order["orders"][0]["sandbox_order"]
+    assert cart_order["total_paise"]==4400
+    assert ok(c1,"view cart")==[]
+    ok(farmer,"dispatch allocation",allocation=allocation)
+    ok(c1,"confirm delivery",allocation=allocation)
+    assert client.get("/api/trace/"+more+"/page").status_code==200
+
+
+
+def test_provider_and_admin_permissions(workspace,monkeypatch):
+    client,identity=workspace
+    user=identity()
+    client.put("/api/me",headers=user,json={"role":"consumer"})
+    headers=user | {"Content-Type":"application/octet-stream"}
+    assert client.post("/api/speech/transcribe",headers=headers,content=b"abc").status_code==422
+    monkeypatch.delenv("WHISPER_MODEL_DIR",raising=False)
+    assert client.post("/api/speech/transcribe",headers=headers,content=bytes(6400)).status_code==503
+    assert "review audit" not in client.get("/api/commerce/actions",headers=user).json()
+    assert client.post("/api/commerce/actions",headers=user,json={"action":"review audit","inputs":{},
+                       "request_key":str(uuid4())}).status_code==403
