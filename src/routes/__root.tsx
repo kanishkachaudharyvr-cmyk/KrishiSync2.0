@@ -13,7 +13,9 @@ import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { LanguageProvider } from "../lib/language-context";
 import { RoleProvider } from "../lib/role-context";
+import { CartProvider } from "../lib/cart-context";
 import { VoiceAssistant } from "../components/voice-assistant";
+import { BasketDrawer } from "../components/basket-drawer";
 
 function NotFoundComponent() {
   return (
@@ -139,8 +141,11 @@ function RootComponent() {
     <QueryClientProvider client={queryClient}>
       <LanguageProvider>
         <RoleProvider>
-          <Outlet />
-          <VoiceAssistant />
+          <CartProvider>
+            <Outlet />
+            <BasketDrawer />
+            <VoiceAssistant />
+          </CartProvider>
         </RoleProvider>
       </LanguageProvider>
     </QueryClientProvider>

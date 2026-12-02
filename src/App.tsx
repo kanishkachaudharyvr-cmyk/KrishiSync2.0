@@ -7,12 +7,18 @@ import { Route as MarketRoute } from './routes/market';
 import { Route as FarmerRoute } from './routes/farmer';
 import { Route as SettingsRoute } from './routes/settings';
 
-const routeTree = RootRoute.addChildren([
+const children = [
   IndexRoute,
   MarketRoute,
   FarmerRoute,
-  SettingsRoute
-]);
+  SettingsRoute,
+] as const;
+
+const routeTree = (
+  RootRoute as typeof RootRoute & {
+    addChildren: (routes: typeof children) => typeof RootRoute;
+  }
+).addChildren(children);
 
 const queryClient = new QueryClient();
 

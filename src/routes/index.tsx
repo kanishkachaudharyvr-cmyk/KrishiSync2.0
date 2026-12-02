@@ -1,13 +1,14 @@
 import { createRoute, Link } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
 import { Route as RootRoute } from "./__root";
-import { ArrowRight, Banknote, Clock3, Route as RouteIcon, Truck } from "lucide-react";
+import { ArrowRight, Banknote, Camera, CloudRain, Route as RouteIcon, ShieldCheck, Truck } from "lucide-react";
 import heroFarm from "@/assets/hero-farm.jpg";
 import produceBasket from "@/assets/produce-basket.jpg";
-import farmerPortrait from "@/assets/farmer-portrait.jpg";
 import delivery from "@/assets/delivery.jpg";
 import { SiteHeader, SiteFooter } from "@/components/site-header";
 import { ProduceCard } from "@/components/produce-card";
-import { produce } from "@/data/market";
+import { fetchDashboard } from "@/lib/api";
+import { useRole } from "@/lib/role-context";
 
 export const Route = createRoute({
   getParentRoute: () => RootRoute,
@@ -16,6 +17,15 @@ export const Route = createRoute({
 });
 
 function Home() {
+  const { farmer } = useRole();
+  const { data } = useQuery({
+    queryKey: ["dashboard-data", farmer.id],
+    queryFn: () => fetchDashboard(farmer.id),
+  });
+
+  const listings = data?.marketplace_listings ?? [];
+  const metrics = data?.platform_metrics;
+
   return (
     <div className="min-h-screen field-bg">
       <SiteHeader />
@@ -30,76 +40,98 @@ function Home() {
               height={1104}
               className="h-64 w-full object-cover md:h-full md:min-h-[26rem]"
             />
-            <div className="absolute inset-0 bg-gradient-to-t from-foreground/80 via-foreground/25 to-transparent" />
+            <div className="absolute inset-0 bg-gradient-to-t from-foreground/85 via-foreground/30 to-transparent" />
             <div className="absolute inset-x-0 bottom-0 p-6 md:p-9">
               <p className="text-xs uppercase tracking-[0.2em] text-primary-foreground/80">
-                खेत की महक सीधे आपके घर तक
+                खेत से सीधे घर और किचन तक · AI-Verified Supply Chain
               </p>
-              <h1 className="mt-3 max-w-lg font-display text-4xl leading-[1.05] text-primary-foreground md:text-5xl">
-                The farmer sets the price. You skip everyone in between.
+              <h1 className="mt-3 max-w-xl font-display text-4xl leading-[1.05] text-primary-foreground md:text-5xl">
+                Snap & speak in any Indian language. AI grades, prices & pools your harvest.
               </h1>
-              <p className="mt-4 max-w-md text-sm text-primary-foreground/85">
-                KrishiSync connects 12,400 verified farms directly to households and kitchens — one
-                hop, fair margins, produce picked this week.
+              <p className="mt-4 max-w-lg text-sm text-primary-foreground/85">
+                KrishiSync replaces opaque APMC mandi commissions with AI vision quality grading,
+                live weather-aware mandi arbitrage, and shared rural milk-run pickups.
               </p>
-              <div className="mt-6">
+              <div className="mt-6 flex flex-wrap gap-3">
                 <Link
                   to="/market"
+                  search={{ q: "" }}
                   className="inline-flex items-center gap-2 rounded-full bg-primary px-5 py-3 text-sm font-medium text-primary-foreground transition-transform hover:translate-x-0.5"
                 >
-                  Browse today's harvest
+                  Browse Live Harvest
                   <ArrowRight className="h-4 w-4" />
+                </Link>
+                <Link
+                  to="/farmer"
+                  search={{}}
+                  className="inline-flex items-center gap-2 rounded-full border border-white/30 bg-white/15 px-5 py-3 text-sm font-medium text-white backdrop-blur-sm transition-colors hover:bg-white/25"
+                >
+                  Open Farmer AI Desk
                 </Link>
               </div>
             </div>
           </div>
 
           <div className="bento-tile p-6">
-            <p className="text-sm text-muted-foreground">Average farmer earning, per quintal</p>
-            <p className="mt-3 font-display text-4xl text-primary">+38%</p>
-            <p className="mt-2 text-sm text-muted-foreground">
-              versus the same crop routed through an APMC mandi chain.
+            <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+              Live Platform Snapshot
             </p>
-            <div className="mt-5 flex items-center gap-2 text-sm text-foreground">
-              <Banknote className="h-4 w-4 text-primary" />
-              Paid within 24 hours of delivery
+            <p className="mt-3 font-display text-4xl text-primary">
+              {metrics ? `${metrics.avg_buyer_savings_pct}%` : "—"}
+            </p>
+            <p className="mt-1.5 text-sm text-muted-foreground">
+              average buyer savings vs. traditional mandi-retail benchmark across{" "}
+              <strong className="text-foreground">{metrics?.active_lots ?? 0}</strong> active DB lots.
+            </p>
+            <div className="mt-5 grid grid-cols-2 gap-3 border-t border-border pt-4 text-xs">
+              <div>
+                <p className="font-display text-xl text-foreground">{metrics?.active_farmers ?? 0}</p>
+                <p className="text-muted-foreground">Onboarded farmers</p>
+              </div>
+              <div>
+                <p className="font-display text-xl text-foreground">{metrics?.total_orders ?? 0}</p>
+                <p className="text-muted-foreground">Live orders placed</p>
+              </div>
             </div>
           </div>
 
           <div className="bento-tile relative">
             <img
               src={produceBasket}
-              alt="Basket of freshly harvested vegetables on linen"
+              alt="Basket of freshly harvested vegetables"
               width={1024}
               height={1024}
               loading="lazy"
-              className="h-44 w-full object-cover"
+              className="h-40 w-full object-cover"
             />
             <div className="p-5">
-              <p className="font-display text-lg">Picked, not stored</p>
+              <p className="font-display text-lg">Transparent Unit Economics</p>
               <p className="mt-1 text-sm text-muted-foreground">
-                Median 19 hours from field to doorstep.
+                Farmers keep <strong>100%</strong> of their listed price. B2B & household buyers pay a
+                flat <strong>5%</strong> pooled-freight & platform fee.
               </p>
             </div>
           </div>
         </section>
 
-        <section className="mt-4 grid gap-4 md:grid-cols-3">
+        <section className="mt-6 grid gap-4 md:grid-cols-3">
           {[
             {
+              icon: Camera,
+              title: "1. Multimodal AI Crop Grading",
+              body: "Farmer uploads a photo and speaks in Hindi, Marathi or Gujarati. Vision AI grades quality (A/B/C), predicts shelf-life days, and suggests fair pricing.",
+            },
+            {
+              icon: CloudRain,
+              title: "2. Live Weather & Mandi Arbitrage",
+              body: "Combines live Open-Meteo rainfall risk with APMC rates to recommend whether to sell to HoReCa B2B, direct basket, or local mandi—net of freight.",
+            },
+            {
               icon: RouteIcon,
-              title: "One hop, not five",
-              body: "Farmer lists the lot, you order it. No commission agent, no repacker, no cold-storage markup.",
-            },
-            {
-              icon: Clock3,
-              title: "Harvest-day listings",
-              body: "Every lot shows the exact village and harvest date. Nothing older than four days stays live.",
-            },
-            {
-              icon: Truck,
-              title: "Tracked dispatch",
-              body: "Shared village routes keep delivery under ₹19 a crate, with live GPS on every trip.",
+              title: "3. Shared Milk-Run Route Pooling",
+              body: `Clusters nearby farms into shared pickup corridors, cutting per-kg freight by ${
+                metrics?.avg_pooled_freight_savings_pct ?? 45
+              }% vs. solo tempo trips.`,
             },
           ].map((f) => (
             <div key={f.title} className="bento-tile p-6">
@@ -115,85 +147,61 @@ function Home() {
         <section className="mt-14">
           <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-4">
             <div className="min-w-0">
-              <h2 className="text-3xl">Today's harvest</h2>
+              <h2 className="text-3xl">Live AI-graded harvest</h2>
               <p className="mt-1 text-sm text-muted-foreground">
-                Live lots from farms within a day's drive.
+                Real-time inventory directly from the KrishiSync database — click Add to test live
+                checkout.
               </p>
             </div>
             <Link
               to="/market"
+              search={{ q: "" }}
               className="shrink-0 text-sm font-medium text-primary hover:underline"
             >
-              See all
+              See all ({listings.length})
             </Link>
           </div>
           <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {produce.slice(0, 6).map((item) => (
+            {listings.slice(0, 6).map((item) => (
               <ProduceCard key={item.id} item={item} />
             ))}
           </div>
         </section>
 
         <section className="mt-14 grid gap-4 md:grid-cols-3">
-          <div className="bento-tile md:col-span-1">
-            <img
-              src={farmerPortrait}
-              alt="Ramesh Patil holding freshly picked produce in his field"
-              width={900}
-              height={1100}
-              loading="lazy"
-              className="h-72 w-full object-cover md:h-full"
-            />
-          </div>
-          <div className="bento-tile flex flex-col justify-between p-7 md:col-span-2">
-            <div>
-              <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">
-                Farmer of the week
-              </p>
-              <blockquote className="mt-4 font-display text-2xl leading-snug md:text-3xl">
-                "Twelve years I sold onions at whatever rate the agent shouted. Now I open the app,
-                set my rate, and 60 families buy from me every week."
-              </blockquote>
-              <p className="mt-4 text-sm text-muted-foreground">
-                Ramesh Patil · 4.2 acres · Nashik, Maharashtra
-              </p>
-            </div>
-            <div className="mt-8 grid grid-cols-3 gap-4 border-t border-border pt-6">
-              {[
-                ["₹1.9L", "earned this season"],
-                ["612", "direct orders"],
-                ["4.9★", "buyer rating"],
-              ].map(([v, l]) => (
-                <div key={l}>
-                  <p className="font-display text-2xl">{v}</p>
-                  <p className="text-xs text-muted-foreground">{l}</p>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        <section className="mt-4 grid gap-4 md:grid-cols-3">
           <div className="bento-tile relative md:col-span-2">
             <img
               src={delivery}
-              alt="Crates of produce loaded into a delivery van at dawn"
+              alt="Crates of produce loaded into a shared delivery van"
               width={1200}
               height={800}
               loading="lazy"
-              className="h-56 w-full object-cover md:h-64"
+              className="h-56 w-full object-cover md:h-full"
             />
           </div>
           <div className="bento-tile flex flex-col justify-center p-7">
-            <h2 className="text-2xl">Grow with KrishiSync</h2>
+            <div className="inline-flex items-center gap-1.5 text-xs font-medium uppercase tracking-wider text-primary">
+              <ShieldCheck className="h-4 w-4" /> Built for Bharat & B2B Buyers
+            </div>
+            <h2 className="mt-3 text-2xl">First 100 Customers Wedge</h2>
             <p className="mt-2 text-sm text-muted-foreground">
-              List a lot in Hindi, Marathi or Gujarati and reach buyers directly.
+              We aggregate Nashik–Pune–Mumbai village lots for recurring B2B kitchens (restaurants,
+              hostel messes, kiranas) before scaling household baskets.
             </p>
+            <div className="mt-4 space-y-1.5 text-xs text-muted-foreground">
+              <p className="flex items-center gap-1.5">
+                <Banknote className="h-3.5 w-3.5 text-primary" /> ₹0 listing fee for farmers
+              </p>
+              <p className="flex items-center gap-1.5">
+                <Truck className="h-3.5 w-3.5 text-primary" /> 5% buyer platform & pooled-freight fee
+              </p>
+            </div>
             <Link
               to="/farmer"
-              className="mt-5 inline-flex items-center gap-2 self-start rounded-full border border-primary px-5 py-2.5 text-sm font-medium text-primary transition-colors hover:bg-primary hover:text-primary-foreground"
+              search={{ action: "list" }}
+              className="mt-5 inline-flex items-center gap-2 self-start rounded-full bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
             >
-              Open Farmer Desk
+              Grade & List a Lot
               <ArrowRight className="h-4 w-4" />
             </Link>
           </div>

@@ -1,37 +1,31 @@
-# 🌾 KrishiSync
+# 🌾 KrishiSync 2.0
 
-**Live Platform:** [https://krishisync.vercel.app](https://krishisync.vercel.app)
+AI-powered crop grading, live mandi & weather spoilage arbitrage, and shared rural milk-run logistics for Indian farmers and B2B/household buyers.
 
-KrishiSync is a next-generation, voice-enabled agricultural ERP and assistant platform designed to revolutionize the Indian farming supply chain. 
+## What's New in 2.0 (Build It With AI Upgrade)
+1. **Multimodal AI Crop Quality & Shelf-Life Grader (`/api/ai/grade-crop`):**
+   - Uses **Google Gemini 2.5 Flash Vision** (`GEMINI_API_KEY`) with a deterministic **Pillow + NumPy CV inspector fallback** when no key is configured.
+   - Outputs quality grade (`Grade A / B / C`), visual defect summary, estimated shelf-life days, recommended farm-gate ₹/kg, and routing advice.
+2. **Live Weather + Spoilage-Aware Mandi Arbitrage (`/api/intelligence/arbitrage`):**
+   - Pulls **live Open-Meteo weather forecasts** (plus optional **data.gov.in Agmarknet** rates) to compare net farmer profit across **Traditional APMC Mandi**, **KrishiSync Shared-Route B2B**, and **Direct Basket** after commission, freight, and rain spoilage risk.
+3. **Shared Rural Milk-Run Route Pooling (`/api/logistics/pool`):**
+   - Haversine spatial clustering groups nearby farmer lots within 180 km corridors into shared pickup runs, computing pooled vs. solo freight ₹/kg and CO₂ savings.
+4. **Full-Stack DB & Transparent Unit Economics:**
+   - Live React Query frontend connected to SQLAlchemy (`DATABASE_URL` PostgreSQL in production or local SQLite).
+   - Working Farm Basket checkout (`POST /api/marketplace/buy`) with 100% direct farmer payout + transparent 5% buyer platform & pooled-freight fee, plus live order status updates (`PATCH /api/orders/{id}/status`).
+5. **Multilingual Voice & Text Co-Pilot (`/api/voice`, `/api/query`):**
+   - Supports **Sarvam AI** (`saaras:v3` STT + `bulbul:v2` TTS) and **Gemini 2.5 Flash** intent extraction with multilingual NLP & browser Web Speech synthesis fallback across English, Hindi, Marathi, and Gujarati.
 
-For decades, Indian farmers have suffered from systemic margin erosion. Middlemen and commission agents buy crops at rock-bottom prices from farmers, only to sell them to consumers at exorbitant markups. We are solving this problem by bridging the gap entirely. 
+## Local Development
 
-KrishiSync connects farmers directly to consumers, ensuring fair pay for the growers and fresh, affordable produce for the buyers.
+```bash
+# 1. Install frontend dependencies & build
+npm install
+npm run build
 
-## 🚀 The Vision
+# 2. Configure optional AI / DB keys
+cp .env.example .env
 
-Our mission spans all over India, breaking down geographical, technological, and linguistic barriers. We believe that technology should adapt to the user, not the other way around. 
-
-By eliminating the APMC mandi chain and multi-hop cold storage markups, KrishiSync ensures:
-*   **For Farmers:** Maximum possible earnings, instant market access, and seamless logistics.
-*   **For Consumers:** Complete transparency, fair prices, and harvest-day freshness.
-
-## 🎙️ Voice-First & Multilingual Core
-
-India is incredibly diverse, and language should never be a barrier to trade. KrishiSync is built around a powerful, **voice-enabled AI assistant** capable of understanding and translating every regional language of India, alongside English.
-
-*   **For the Farmer:** No complex forms to fill out. A farmer can simply speak into their phone in their native language to list their harvest, set their prices, and automatically book transport logistics.
-*   **For the Consumer:** Buyers can navigate the market, search for produce, and place orders entirely through natural voice commands in their preferred language.
-
-## ⚙️ Tech Stack
-*   **Frontend:** React, TailwindCSS, Web Audio API
-*   **Backend:** FastAPI, Python
-*   **AI/Voice Integration:** Sarvam AI, Google Antigravity
-*   **Database:** SQLite / PostgreSQL
-
-## 🌟 Key Features
-- **Zero Middlemen:** One direct hop from the farm to the kitchen.
-- **Universal Voice Interface:** Speak to list. Speak to buy. Speak to ship.
-- **Pan-India Regional Support:** Real-time AI translation across India's local languages.
-- **Automated Transport Booking:** Integrated logistics handling for farmers.
-- **Harvest-Day Transparency:** Buyers see the exact village, farmer name, and harvest date before purchasing.
+# 3. Run FastAPI backend (serves API + built dist/)
+uvicorn api.index:app --reload --port 8000
+```

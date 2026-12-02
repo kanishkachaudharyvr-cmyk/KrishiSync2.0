@@ -1,172 +1,61 @@
 import os
-import re
+import sys
 import uuid
-import logging
-import datetime
-import tempfile
+import json
 import shutil
-from typing import Optional, Dict, Any, List
-from fastapi import FastAPI, HTTPException, UploadFile, File, Form, Header, Depends
-from fastapi.staticfiles import StaticFiles
+import tempfile
+import datetime
+import logging
+from typing import Any, Dict, List, Optional
+
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
-import uvicorn
 from dotenv import load_dotenv
-import httpx
 
-from sqlalchemy import create_engine, Column, Integer, String, Float, ForeignKey, DateTime
-from sqlalchemy.orm import declarative_base, sessionmaker, relationship
-
-# Configure logging
-logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
-logger = logging.getLogger("KrishiSyncHackathon")
+# Ensure local imports in api/ work both locally and on Vercel
+API_DIR = os.path.dirname(os.path.abspath(__file__))
+if API_DIR not in sys.path:
+    sys.path.insert(0, API_DIR)
 
 load_dotenv()
 
-# --- Database Models & Setup ---
+from models import (
+    D2COrder,
+    DB_PERSISTENCE_MODE,
+    Farmer,
+    InventoryItem,
+    MandiOrder,
+    MandiReference,
+    MarketplaceListing,
+    PooledRoute,
+    SessionLocal,
+    init_db,
+)
+from market_intel import (
+    STATE_COORDS,
+    cluster_listings_into_routes,
+    compute_arbitrage,
+    fetch_live_weather,
+    lookup_crop_meta,
+)
+from ai_engine import (
+    _strip_data_url,
+    analyze_crop_image,
+    parse_multilingual_intent,
+    synthesize_speech_sarvam,
+    transcribe_speech_sarvam,
+)
 
-Base = declarative_base()
-
-class Farmer(Base):
-    __tablename__ = "farmers"
-    
-    id = Column(Integer, primary_key=True, index=True)
-    phone_number = Column(String, unique=True, index=True, nullable=False)
-    full_name = Column(String, nullable=False)
-    state = Column(String, nullable=False)
-    preferred_language = Column(String, default="en")
-    land_size_acres = Column(Float, default=0.0)
-
-    inventory_items = relationship("InventoryItem", back_populates="farmer", cascade="all, delete-orphan")
-    mandi_orders = relationship("MandiOrder", back_populates="farmer", cascade="all, delete-orphan")
-    marketplace_listings = relationship("MarketplaceListing", back_populates="farmer", cascade="all, delete-orphan")
-    d2c_orders = relationship("D2COrder", back_populates="farmer", cascade="all, delete-orphan")
-
-class InventoryItem(Base):
-    __tablename__ = "inventory_items"
-    
-    id = Column(Integer, primary_key=True, index=True)
-    farmer_id = Column(Integer, ForeignKey("farmers.id", ondelete="CASCADE"), nullable=False)
-    item_name = Column(String, nullable=False)
-    quantity = Column(Float, nullable=False)
-    unit = Column(String, nullable=False)
-
-    farmer = relationship("Farmer", back_populates="inventory_items")
-
-class MandiOrder(Base):
-    __tablename__ = "mandi_orders"
-    
-    id = Column(Integer, primary_key=True, index=True)
-    farmer_id = Column(Integer, ForeignKey("farmers.id", ondelete="CASCADE"), nullable=False)
-    crop_name = Column(String, nullable=False)
-    quantity_quintals = Column(Float, nullable=False)
-    target_mandi = Column(String, nullable=False)
-    estimated_payout = Column(Float, nullable=False)
-    status = Column(String, default="In Transit")  # "In Transit" | "Delivered"
-    transit_lat = Column(Float, default=19.99)    # Starting point (Nashik)
-    transit_lng = Column(Float, default=73.78)
-
-    farmer = relationship("Farmer", back_populates="mandi_orders")
-
-class MarketplaceListing(Base):
-    __tablename__ = "marketplace_listings"
-    
-    id = Column(Integer, primary_key=True, index=True)
-    farmer_id = Column(Integer, ForeignKey("farmers.id", ondelete="CASCADE"), nullable=False)
-    crop_name = Column(String, nullable=False)
-    quantity_kg = Column(Float, nullable=False)
-    price_per_kg = Column(Float, nullable=False)
-    status = Column(String, default="Active")  # "Active" | "Sold Out"
-
-    farmer = relationship("Farmer", back_populates="marketplace_listings")
-    orders = relationship("D2COrder", back_populates="listing", cascade="all, delete-orphan")
-
-class D2COrder(Base):
-    __tablename__ = "d2c_orders"
-    
-    id = Column(Integer, primary_key=True, index=True)
-    listing_id = Column(Integer, ForeignKey("marketplace_listings.id", ondelete="CASCADE"), nullable=False)
-    farmer_id = Column(Integer, ForeignKey("farmers.id", ondelete="CASCADE"), nullable=False)
-    buyer_name = Column(String, nullable=False)
-    quantity_kg = Column(Float, nullable=False)
-    total_payment = Column(Float, nullable=False)
-    delivery_address = Column(String, nullable=False)
-    order_date = Column(DateTime, default=datetime.datetime.utcnow)
-    status = Column(String, default="Pending Dispatch")  # "Pending Dispatch" | "In Transit" | "Delivered"
-
-    listing = relationship("MarketplaceListing", back_populates="orders")
-    farmer = relationship("Farmer", back_populates="d2c_orders")
-
-class MandiReference(Base):
-    __tablename__ = "mandi_references"
-    
-    id = Column(Integer, primary_key=True, index=True)
-    mandi_name = Column(String, unique=True, nullable=False)
-    city = Column(String, nullable=False)
-    state = Column(String, nullable=False)
-    base_price = Column(Float, nullable=False)  # Base price per quintal
-
-# Dynamic DB Path for Vercel
-is_vercel = "VERCEL" in os.environ or os.name != "nt"
-db_path = "/tmp/krishisync_hackathon.db" if is_vercel else "krishisync_hackathon.db"
-DATABASE_URL = f"sqlite:///{db_path}"
-
-engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})
-SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-
-def init_db():
-    Base.metadata.create_all(bind=engine)
-    db = SessionLocal()
-    try:
-        if db.query(MandiReference).count() == 0:
-            db.add_all([
-                MandiReference(mandi_name="Mumbai APMC (Vashi)", city="Mumbai", state="Maharashtra", base_price=2400.0),
-                MandiReference(mandi_name="Lasalgaon APMC (Nashik)", city="Lasalgaon", state="Maharashtra", base_price=2200.0),
-                MandiReference(mandi_name="Pune APMC", city="Pune", state="Maharashtra", base_price=2300.0),
-                MandiReference(mandi_name="Azadpur APMC (Delhi)", city="Delhi", state="Delhi", base_price=2100.0),
-                MandiReference(mandi_name="Kolar APMC (Karnataka)", city="Kolar", state="Karnataka", base_price=1800.0),
-                MandiReference(mandi_name="Kota APMC (Rajasthan)", city="Kota", state="Rajasthan", base_price=2600.0),
-                MandiReference(mandi_name="Agra APMC (UP)", city="Agra", state="Uttar Pradesh", base_price=1400.0),
-                MandiReference(mandi_name="Kolkata APMC", city="Kolkata", state="West Bengal", base_price=1600.0)
-            ])
-            db.commit()
-            logger.info("Mandi pricing reference data seeded.")
-
-        # Seed mock farmer and direct listings
-        mock_farmer = db.query(Farmer).filter(Farmer.phone_number == "9999999999").first()
-        if not mock_farmer:
-            mock_farmer = Farmer(
-                phone_number="9999999999",
-                full_name="Rajesh Patel (Mock Seller)",
-                state="Maharashtra",
-                preferred_language="en",
-                land_size_acres=10.0
-            )
-            db.add(mock_farmer)
-            db.commit()
-            db.refresh(mock_farmer)
-
-        if db.query(MarketplaceListing).count() == 0:
-            db.add_all([
-                MarketplaceListing(farmer_id=mock_farmer.id, crop_name="Organic Onion", quantity_kg=1200.0, price_per_kg=35.0, status="Active"),
-                MarketplaceListing(farmer_id=mock_farmer.id, crop_name="Desi Tomato", quantity_kg=800.0, price_per_kg=25.0, status="Active"),
-                MarketplaceListing(farmer_id=mock_farmer.id, crop_name="Sharbati Wheat", quantity_kg=2500.0, price_per_kg=28.0, status="Active")
-            ])
-            db.commit()
-            logger.info("Direct-to-consumer mock listings seeded.")
-    except Exception as e:
-        db.rollback()
-        logger.error(f"Error seeding database reference/mock data: {e}")
-    finally:
-        db.close()
-
-# --- Initialize FastAPI ---
+logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
+logger = logging.getLogger("KrishiSync")
 
 app = FastAPI(
-    title="KrishiSync Hackathon Engine",
-    description="Context-aware multi-lingual farming ERP API.",
-    version="3.0.0"
+    title="KrishiSync 2.0 AI Supply-Chain Engine",
+    description="Multimodal crop grading, live mandi & weather arbitrage, and milk-run route pooling.",
+    version="2.0.0",
 )
 
 app.add_middleware(
@@ -177,511 +66,251 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Mount React static assets
-assets_dir = os.path.join(os.path.dirname(__file__), "frontend", "dist", "assets")
-if os.path.exists(assets_dir):
-    app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
 
 @app.on_event("startup")
 async def startup_event():
     init_db()
+    _recompute_pooled_routes()
 
-# --- Pydantic Schemas ---
+
+# --- Schemas ---
 
 class LoginPayload(BaseModel):
-    phone_number: str = Field(..., description="10-digit phone number.")
+    phone_number: str = Field(..., min_length=6)
+
 
 class RegisterPayload(BaseModel):
     phone_number: str
     full_name: str
-    state: str
-    preferred_language: str
-    land_size_acres: float
+    village: str = "Nashik, MH"
+    state: str = "Maharashtra"
+    preferred_language: str = "en"
+    land_size_acres: float = 4.0
+    payout_upi: str = "farmer@upi"
+
 
 class CreateListingPayload(BaseModel):
     crop_name: str
-    quantity_kg: float
-    price_per_kg: float
+    local_name: Optional[str] = ""
+    category: Optional[str] = ""
+    quantity_kg: float = Field(..., gt=0)
+    unit: str = "kg"
+    price_per_kg: float = Field(..., gt=0)
+    mandi_benchmark_per_kg: Optional[float] = None
+    quality_grade: str = "Grade A"
+    shelf_life_days: int = 5
+    ai_confidence: float = 0.88
+    ai_grade_notes: str = "AI verified harvest lot"
+    analysis_mode: str = "manual"
+    photo_data_url: str = ""
+    organic: bool = False
 
-class BuyListingPayload(BaseModel):
+
+class CartItemPayload(BaseModel):
     listing_id: int
+    quantity_kg: float = Field(..., gt=0)
+
+
+class BuyMarketplacePayload(BaseModel):
     buyer_name: str
-    quantity_kg: float
+    buyer_type: str = "Household"
+    buyer_phone: str = ""
     delivery_address: str
+    delivery_slot: str = "Morning (7–10 am)"
+    items: Optional[List[CartItemPayload]] = None
+    # Backward compatibility for single-item calls
+    listing_id: Optional[int] = None
+    quantity_kg: Optional[float] = None
 
-class KrishiSyncPayload(BaseModel):
-    target_ui_tab: str = Field(..., description="Tab to activate: 'Mandi', 'Weather', 'Inventory', or 'Voice Assistant'")
-    data_payload: Dict[str, Any] = Field(..., description="JSON data from database tool execution.")
-    localization_summary: str = Field(..., description="Indic-language summary tailored to the farmer's language.")
 
-# --- Authentication Dependency ---
+class OrderStatusPayload(BaseModel):
+    status: str
 
-async def get_farmer_id_header(x_farmer_id: Optional[str] = Header(None)) -> int:
+
+class GradeCropJsonPayload(BaseModel):
+    image_data_url: str
+    crop_hint: str = ""
+    farmer_note: str = ""
+
+
+class TextQueryPayload(BaseModel):
+    query: str
+    lang: str = "en"
+
+
+# --- Helpers ---
+
+async def get_optional_farmer_id(x_farmer_id: Optional[str] = Header(None)) -> int:
     if not x_farmer_id:
-        raise HTTPException(status_code=401, detail="X-Farmer-ID header missing. Please authenticate.")
+        return 1
     try:
-        return int(x_farmer_id)
+        return max(1, int(x_farmer_id))
     except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid X-Farmer-ID header.")
+        return 1
 
-# --- Scoped Tools & Orchestration Loop ---
 
-try:
-    from google.antigravity import Agent, LocalAgentConfig
-    HAS_ANTIGRAVITY = True
-    logger.info("Successfully imported google.antigravity SDK.")
-except ImportError:
-    HAS_ANTIGRAVITY = False
-    logger.warning("google.antigravity SDK missing. Using emulation mode.")
+def _serialize_listing(l: MarketplaceListing) -> Dict[str, Any]:
+    return {
+        "id": l.id,
+        "farmer_id": l.farmer_id,
+        "farmer_name": l.farmer.full_name if l.farmer else "Local Farmer",
+        "crop_name": l.crop_name,
+        "local_name": l.local_name or l.crop_name,
+        "category": l.category or "Vegetables",
+        "emoji": l.emoji or "🌱",
+        "quantity_kg": round(float(l.quantity_kg), 2),
+        "unit": l.unit or "kg",
+        "price_per_kg": round(float(l.price_per_kg), 2),
+        "mandi_benchmark_per_kg": round(float(l.mandi_benchmark_per_kg or l.price_per_kg * 1.35), 2),
+        "quality_grade": l.quality_grade or "Grade A",
+        "shelf_life_days": int(l.shelf_life_days or 5),
+        "ai_confidence": round(float(l.ai_confidence or 0.88), 2),
+        "ai_grade_notes": l.ai_grade_notes or "",
+        "analysis_mode": l.analysis_mode or "seeded",
+        "photo_data_url": l.photo_data_url or "",
+        "village": l.village or (l.farmer.village if l.farmer else "India"),
+        "lat": float(l.lat or 19.9975),
+        "lng": float(l.lng or 73.7898),
+        "harvested_label": l.harvested_label or "Today",
+        "organic": bool(l.organic),
+        "route_cluster_id": l.route_cluster_id,
+        "status": l.status,
+    }
 
-# Static APMC coordinates
-MANDI_COORDINATES = {
-    "Mumbai APMC (Vashi)": (19.03, 73.02),
-    "Lasalgaon APMC (Nashik)": (20.14, 74.22),
-    "Pune APMC": (18.52, 73.85),
-    "Azadpur APMC (Delhi)": (28.71, 77.17),
-    "Kolar APMC (Karnataka)": (13.13, 78.13),
-    "Kota APMC (Rajasthan)": (25.21, 75.86),
-    "Agra APMC (UP)": (27.18, 78.00),
-    "Kolkata APMC": (22.57, 88.36)
-}
 
-async def run_contextual_agent(query: str, farmer_id: int) -> KrishiSyncPayload:
+def _recompute_pooled_routes() -> List[Dict[str, Any]]:
     db = SessionLocal()
     try:
-        farmer = db.query(Farmer).filter(Farmer.id == farmer_id).first()
-        if not farmer:
-            raise HTTPException(status_code=404, detail="Farmer profile not found.")
+        active = db.query(MarketplaceListing).filter(MarketplaceListing.status == "Active").all()
+        serialized = [_serialize_listing(l) for l in active]
+        clusters = cluster_listings_into_routes(serialized)
 
-        # --- Scoped Closures for Agent Tools (Enforces strict data scoping) ---
+        db.query(PooledRoute).delete()
+        db.commit()
 
-        def calculate_price_estimate(crop_name: str, quantity_quintals: float, quality_grade: str) -> dict:
-            """
-            Calculates estimated payouts for a crop lot based on quality grade: Premium (1.2x), Standard (1.0x), Fair (0.8x).
-            """
-            logger.info(f"[Tool: calculate_price_estimate] Crop: {crop_name}, Qty: {quantity_quintals}, Quality: {quality_grade}")
-            
-            # Lookup reference mandi base price or match by crop name
-            ref = db.query(MandiReference).filter(MandiReference.mandi_name.ilike(f"%{farmer.state}%")).first()
-            if not ref:
-                ref = db.query(MandiReference).first()
-            
-            base_price = ref.base_price if ref else 2000.0
-            
-            # Adjust general base rate depending on crop type
-            crop_lower = crop_name.lower()
-            if "onion" in crop_lower:
-                base_price = 2400.0
-            elif "tomato" in crop_lower:
-                base_price = 1800.0
-            elif "wheat" in crop_lower:
-                base_price = 2600.0
-            elif "cotton" in crop_lower:
-                base_price = 7200.0
-            elif "potato" in crop_lower:
-                base_price = 1400.0
-
-            multipliers = {"Premium": 1.2, "Standard": 1.0, "Fair": 0.8}
-            mult = multipliers.get(quality_grade.title(), 1.0)
-            
-            rate = base_price * mult
-            payout = rate * quantity_quintals
-            
-            return {
-                "status": "success",
-                "crop": crop_name.capitalize(),
-                "quantity_quintals": quantity_quintals,
-                "quality_grade": quality_grade.title(),
-                "rate_per_quintal": rate,
-                "estimated_payout": payout
-            }
-
-        def book_mandi_order(crop_name: str, quantity_quintals: float, target_mandi: str, quality_grade: str) -> dict:
-            """
-            Books a crop lot transport dispatch to a municipal APMC Mandi, starting the telemetry queue.
-            """
-            logger.info(f"[Tool: book_mandi_order] Scoped to farmer {farmer_id}: {quantity_quintals}q {crop_name} to {target_mandi}")
-            
-            # Calculate payout using estimation engine
-            est = calculate_price_estimate(crop_name, quantity_quintals, quality_grade)
-            payout = est["estimated_payout"]
-
-            order = MandiOrder(
-                farmer_id=farmer_id,
-                crop_name=crop_name.title(),
-                quantity_quintals=quantity_quintals,
-                target_mandi=target_mandi,
-                estimated_payout=payout,
-                status="In Transit",
-                transit_lat=19.99, # Nashik lat
-                transit_lng=73.78  # Nashik lng
+        saved_routes: List[Dict[str, Any]] = []
+        for c in clusters:
+            pr = PooledRoute(
+                corridor_name=c["corridor_name"],
+                hub_destination=c["hub_destination"],
+                pickup_window=c["pickup_window"],
+                total_weight_kg=c["total_weight_kg"],
+                farmer_count=c["farmer_count"],
+                lot_count=c["lot_count"],
+                solo_freight_per_kg=c["solo_freight_per_kg"],
+                pooled_freight_per_kg=c["pooled_freight_per_kg"],
+                savings_percent=c["savings_percent"],
+                co2_saved_kg=c["co2_saved_kg"],
+                stops_json=json.dumps(c["stops"]),
+                status=c["status"],
             )
-            db.add(order)
+            db.add(pr)
             db.commit()
-            db.refresh(order)
+            db.refresh(pr)
 
-            return {
-                "status": "success",
-                "order_id": order.id,
-                "crop": order.crop_name,
-                "quantity": order.quantity_quintals,
-                "destination": order.target_mandi,
-                "payout": order.estimated_payout,
-                "transit_status": order.status,
-                "coordinates": {"lat": order.transit_lat, "lng": order.transit_lng}
-            }
-
-        def get_order_tracking_details(order_id: int) -> dict:
-            """
-            Tracks active shipments. Shifts the simulated GPS coordinates 15% closer to the target APMC destination on successive calls.
-            """
-            logger.info(f"[Tool: get_order_tracking_details] Scoped to farmer {farmer_id}: tracking order {order_id}")
-            order = db.query(MandiOrder).filter(MandiOrder.id == order_id, MandiOrder.farmer_id == farmer_id).first()
-            if not order:
-                return {"status": "error", "message": f"Logistics ticket {order_id} not found."}
-
-            dest_coords = MANDI_COORDINATES.get(order.target_mandi, (19.03, 73.02))
-            dest_lat, dest_lng = dest_coords
-
-            if order.status == "In Transit":
-                d_lat = dest_lat - order.transit_lat
-                d_lng = dest_lng - order.transit_lng
-                distance = (d_lat**2 + d_lng**2)**0.5
-
-                if distance < 0.05:
-                    order.status = "Delivered"
-                    order.transit_lat = dest_lat
-                    order.transit_lng = dest_lng
-                else:
-                    # Move 15% closer
-                    order.transit_lat += d_lat * 0.15
-                    order.transit_lng += d_lng * 0.15
-                
+            lot_ids = [s["lot_id"] for s in c["stops"]]
+            if lot_ids:
+                db.query(MarketplaceListing).filter(MarketplaceListing.id.in_(lot_ids)).update(
+                    {MarketplaceListing.route_cluster_id: pr.id},
+                    synchronize_session=False,
+                )
                 db.commit()
-                db.refresh(order)
 
-            # Calculate progress percentage from Nashik (19.99, 73.78)
-            d_total = ((dest_lat - 19.99)**2 + (dest_lng - 73.78)**2)**0.5
-            d_current = ((dest_lat - order.transit_lat)**2 + (dest_lng - order.transit_lng)**2)**0.5
-            
-            progress = 100.0 if order.status == "Delivered" else max(0.0, min(95.0, (1 - d_current / d_total) * 100.0))
-
-            return {
-                "status": "success",
-                "order_id": order.id,
-                "crop": order.crop_name,
-                "mandi": order.target_mandi,
-                "status_label": order.status,
-                "progress_percent": round(progress, 1),
-                "current_location": {"lat": round(order.transit_lat, 4), "lng": round(order.transit_lng, 4)},
-                "destination_location": {"lat": dest_lat, "lng": dest_lng}
-            }
-
-        def create_direct_listing(crop_name: str, quantity_kg: float, price_per_kg: float) -> dict:
-            """
-            Lists a harvest crop offering in the direct-to-consumer marketplace, bypassing middleman mandi commissions.
-            """
-            logger.info(f"[Tool: create_direct_listing] Farmer {farmer_id} listing {quantity_kg}kg of {crop_name} at ₹{price_per_kg}/kg")
-            new_list = MarketplaceListing(
-                farmer_id=farmer_id,
-                crop_name=crop_name.title(),
-                quantity_kg=quantity_kg,
-                price_per_kg=price_per_kg,
-                status="Active"
-            )
-            db.add(new_list)
-            db.commit()
-            db.refresh(new_list)
-            return {
-                "status": "success",
-                "listing_id": new_list.id,
-                "crop": new_list.crop_name,
-                "quantity": new_list.quantity_kg,
-                "rate": new_list.price_per_kg,
-                "message": f"Successfully created direct marketplace listing for {quantity_kg}kg of {crop_name}."
-            }
-
-        def buy_direct_crop(listing_id: int, buyer_name: str, quantity_kg: float, address: str) -> dict:
-            """
-            Allows a consumer to purchase listed crops directly from a local farmer.
-            """
-            logger.info(f"[Tool: buy_direct_crop] Buyer {buyer_name} purchasing {quantity_kg}kg from listing {listing_id}")
-            listing = db.query(MarketplaceListing).filter(MarketplaceListing.id == listing_id).first()
-            if not listing:
-                return {"status": "error", "message": f"Listing {listing_id} not found."}
-            if listing.status != "Active":
-                return {"status": "error", "message": f"Listing {listing_id} is no longer active."}
-            if listing.quantity_kg < quantity_kg:
-                return {"status": "error", "message": f"Insufficient stock. Only {listing.quantity_kg}kg available."}
-
-            listing.quantity_kg -= quantity_kg
-            if listing.quantity_kg <= 0:
-                listing.status = "Sold Out"
-
-            total = listing.price_per_kg * quantity_kg
-            
-            new_order = D2COrder(
-                listing_id=listing.id,
-                farmer_id=listing.farmer_id,
-                buyer_name=buyer_name,
-                quantity_kg=quantity_kg,
-                total_payment=total,
-                delivery_address=address,
-                status="Pending Dispatch"
-            )
-            db.add(new_order)
-            db.commit()
-            db.refresh(new_order)
-
-            return {
-                "status": "success",
-                "order_id": new_order.id,
-                "total_payment": total,
-                "seller_name": listing.farmer.full_name,
-                "message": f"Successfully purchased {quantity_kg}kg directly from farmer {listing.farmer.full_name}."
-            }
-
-        # --- Setup Context Profile Prompt ---
-        lang = farmer.preferred_language.capitalize()
-        context_prompt = (
-            f"Farmer Context:\n"
-            f"- Name: {farmer.full_name}\n"
-            f"- State: {farmer.state}\n"
-            f"- Preferred Language: {lang}\n"
-            f"- Onboarded Farm: {farmer.land_size_acres} Acres\n\n"
-            f"Directives:\n"
-            f"1. Pre-calculate payout estimates using tools prior to booking lots.\n"
-            f"2. Scopes all transactions to Farmer ID {farmer_id}.\n"
-            f"3. Write the `localization_summary` in the preferred language ({lang}). If Hindi, use Hinglish/Hindi; if Marathi, use Marathi/Hinglish, etc.\n"
-            f"4. Select target_ui_tab: 'Mandi', 'Weather', 'Inventory', or 'Voice Assistant'."
-        )
-
-        google_creds = os.getenv("GOOGLE_APPLICATION_CREDENTIALS")
-        if HAS_ANTIGRAVITY and google_creds:
-            try:
-                config = LocalAgentConfig(
-                    model="gemini-3.5-flash",
-                    tools=[calculate_price_estimate, book_mandi_order, get_order_tracking_details, create_direct_listing, buy_direct_crop],
-                    response_schema=KrishiSyncPayload,
-                    system_instructions=(
-                        "You are KrishiSync Hackathon Core. You run scoped SQL tools for Mandi bookings, direct crop selling listings, price estimations, and GPS tracking.\n"
-                        f"{context_prompt}"
-                    )
-                )
-                async with Agent(config) as agent:
-                    response = await agent.chat(query)
-                    payload: KrishiSyncPayload = await response.structured_output()
-                    return payload
-            except Exception as e:
-                logger.error(f"Antigravity Agent failed: {e}. Emulating local parse...")
-
-        # --- Emulation Fallback ---
-        logger.info("Executing contextual local emulation engine...")
-        text_lower = query.lower()
-
-        # 1. Price Estimation Intent
-        if any(w in text_lower for w in ["estimate", "calculate", "value", "दाम", "मूल्य", "हिसाब"]):
-            crop = "Onion"
-            if "tomato" in text_lower or "टमाटर" in text_lower:
-                crop = "Tomato"
-            elif "wheat" in text_lower or "गेहूं" in text_lower:
-                crop = "Wheat"
-            elif "cotton" in text_lower or "कपास" in text_lower:
-                crop = "Cotton"
-
-            import re
-            nums = re.findall(r'\d+', text_lower)
-            qty = float(nums[0]) if nums else 10.0
-            
-            grade = "Standard"
-            if "premium" in text_lower or "quality" in text_lower or "बढ़िया" in text_lower:
-                grade = "Premium"
-            elif "fair" in text_lower or "खराब" in text_lower:
-                grade = "Fair"
-
-            res = calculate_price_estimate(crop, qty, grade)
-            
-            if lang == "Hindi":
-                summary = f"{farmer.full_name} ji, {qty} quintal {crop} ({grade} quality) ka anumanit payout ₹{res['estimated_payout']:,} hoga (₹{res['rate_per_quintal']}/q rate)."
-            elif lang == "Marathi":
-                summary = f"{farmer.full_name} bhau, {qty} quintal {crop} ({grade}) cha andaji payout ₹{res['estimated_payout']:,} hoil."
-            else:
-                summary = f"Hello {farmer.full_name}, estimated payout for {qty} quintals of {crop} ({grade}) is ₹{res['estimated_payout']:,}."
-
-            return KrishiSyncPayload(
-                target_ui_tab="Mandi",
-                data_payload=res,
-                localization_summary=summary
-            )
-
-        # 2. Book Order Intent
-        elif any(w in text_lower for w in ["book", "lot", "dispatch", "send", "भेजें", "बुक", "ऑर्डर"]):
-            crop = "Onion"
-            if "tomato" in text_lower or "टमाटर" in text_lower:
-                crop = "Tomato"
-            elif "wheat" in text_lower or "गेहूं" in text_lower:
-                crop = "Wheat"
-                
-            import re
-            nums = re.findall(r'\d+', text_lower)
-            qty = float(nums[0]) if nums else 20.0
-            
-            mandi = "Mumbai APMC (Vashi)"
-            if "delhi" in text_lower or "azadpur" in text_lower:
-                mandi = "Azadpur APMC (Delhi)"
-            elif "kota" in text_lower:
-                mandi = "Kota APMC (Rajasthan)"
-            elif "pune" in text_lower:
-                mandi = "Pune APMC"
-
-            res = book_mandi_order(crop, qty, mandi, "Standard")
-            
-            if lang == "Hindi":
-                summary = f"Mandi order book ho gaya! {qty} quintal {crop} ko {mandi} bhejne ka transit booking order ID {res['order_id']} hai. Estimated payout: ₹{res['payout']:,}."
-            elif lang == "Marathi":
-                summary = f"Mandi order book zala aahe! {qty} quintal {crop} la {mandi} pathvinyacha ticket ID {res['order_id']} aahe."
-            else:
-                summary = f"Successfully booked lot. order ID is {res['order_id']} for shipping {qty} quintals of {crop} to {mandi}."
-
-            return KrishiSyncPayload(
-                target_ui_tab="Mandi",
-                data_payload=res,
-                localization_summary=summary
-            )
-
-        # 3. Track Order Intent
-        elif any(w in text_lower for w in ["track", "shipment", "telemetry", "where", "पता", "ट्रैक", "गाड़ी"]):
-            import re
-            nums = re.findall(r'\d+', text_lower)
-            order_id = int(nums[0]) if nums else None
-            
-            if not order_id:
-                # Get latest order
-                latest = db.query(MandiOrder).filter(MandiOrder.farmer_id == farmer_id).order_by(MandiOrder.id.desc()).first()
-                if latest:
-                    order_id = latest.id
-            
-            if not order_id:
-                return KrishiSyncPayload(
-                    target_ui_tab="Mandi",
-                    data_payload={"status": "error", "message": "No active orders found to track."},
-                    localization_summary="Aapka koi active transit booking nahi mila."
-                )
-
-            res = get_order_tracking_details(order_id)
-            
-            if lang == "Hindi":
-                summary = f"Order ID {order_id} tracking status: {res['status_label']}. Gadi abhi latitude {res['current_location']['lat']}, longitude {res['current_location']['lng']} par hai ({res['progress_percent']}% rasta tay kiya)."
-            elif lang == "Marathi":
-                summary = f"Order ID {order_id} cha status: {res['status_label']}. Gadi sadhya lat {res['current_location']['lat']}, lng {res['current_location']['lng']} var aahe."
-            else:
-                summary = f"Order {order_id} tracking detail: {res['status_label']}. Current location: ({res['current_location']['lat']}, {res['current_location']['lng']}). Progress: {res['progress_percent']}%."
-
-            return KrishiSyncPayload(
-                target_ui_tab="Mandi",
-                data_payload=res,
-                localization_summary=summary
-            )
-
-        # 4. Direct Marketplace Listing Intent
-        elif any(w in text_lower for w in ["list", "direct", "marketplace", "consumer", "बेचना", "ग्राहक", "मार्केट", "विक्री"]):
-            crop = "Onion"
-            if "tomato" in text_lower or "टमाटर" in text_lower or "टोमॅटो" in text_lower:
-                crop = "Tomato"
-            elif "wheat" in text_lower or "गेहूं" in text_lower or "गहू" in text_lower:
-                crop = "Wheat"
-            elif "potato" in text_lower or "आलू" in text_lower or "बटाटा" in text_lower:
-                crop = "Potato"
-            
-            import re
-            nums = re.findall(r'\d+', text_lower)
-            qty = float(nums[0]) if len(nums) > 0 else 500.0
-            price = float(nums[1]) if len(nums) > 1 else 30.0
-
-            res = create_direct_listing(crop, qty, price)
-
-            if lang == "Hindi":
-                summary = f"Direct market me aapka {qty}kg {crop} ₹{price}/kg ke rate se list ho gaya hai! Listing ID: {res['listing_id']}. Middlemen brokers bypass ho chuke hain."
-            elif lang == "Marathi":
-                summary = f"Direct market madhye tumcha {qty}kg {crop} ₹{price}/kg chya dorane list zala aahe! Listing ID: {res['listing_id']}."
-            else:
-                summary = f"Direct marketplace listing created. Listing ID is {res['listing_id']} for selling {qty}kg of {crop} at ₹{price}/kg directly to buyers."
-
-            return KrishiSyncPayload(
-                target_ui_tab="Voice Assistant",
-                data_payload=res,
-                localization_summary=summary
-            )
-
-        # 5. Fallback Weather Advisory
-        import random
-        temp = random.randint(28, 34)
-        humidity = random.randint(70, 90)
-        advisories = {
-            "Maharashtra": "Heavy rain forecast for Nashik/Pune. Keep drainage lines open in Tomato fields.",
-            "Gujarat": "Dry weather expected. Monitor cotton crops for whitefly infestation.",
-            "Rajasthan": "Hot winds. Maintain soil moisture levels by light evening watering."
-        }
-        adv = advisories.get(farmer.state, "Scattered monsoons expected. Safe storage of harvested grains advised.")
-        
-        weather_payload = {
-            "temperature": f"{temp}°C",
-            "humidity": f"{humidity}%",
-            "alert": "YELLOW WARNING",
-            "pest_advisory": adv
-        }
-        
-        if lang == "Hindi":
-            summary = f"Weather update: {farmer.state} me abhi taapman {temp}°C hai. Advisory: {adv}"
-        elif lang == "Marathi":
-            summary = f"Weather update: {farmer.state} madhye taapman {temp}°C aahe. Advisory: {adv}"
-        else:
-            summary = f"Weather status in {farmer.state} is {temp}°C. Alert warning: {adv}"
-
-        return KrishiSyncPayload(
-            target_ui_tab="Weather",
-            data_payload=weather_payload,
-            localization_summary=summary
-        )
-
+            saved_routes.append({
+                "id": pr.id,
+                "corridor_name": pr.corridor_name,
+                "hub_destination": pr.hub_destination,
+                "pickup_window": pr.pickup_window,
+                "total_weight_kg": pr.total_weight_kg,
+                "farmer_count": pr.farmer_count,
+                "lot_count": pr.lot_count,
+                "solo_freight_per_kg": pr.solo_freight_per_kg,
+                "pooled_freight_per_kg": pr.pooled_freight_per_kg,
+                "savings_percent": pr.savings_percent,
+                "co2_saved_kg": pr.co2_saved_kg,
+                "stops": c["stops"],
+                "status": pr.status,
+            })
+        return saved_routes
+    except Exception as exc:
+        db.rollback()
+        logger.error(f"Route pooling error: {exc}")
+        return []
     finally:
         db.close()
 
-# --- Sarvam AI Speech-to-Text Pipeline ---
 
-async def transcribe_speech_sarvam(audio_file_path: str) -> str:
-    """
-    Invokes Sarvam STT to translate multi-lingual Indian audio directly into English.
-    """
-    key = os.getenv("SARVAM_API_KEY")
-    if not key or key == "your-sarvam-api-key" or key.strip() == "":
-        logger.warning("Sarvam API Key is empty. Defaulting to mock transcription.")
-        return "I need to book 15 quintals of onions to Mumbai APMC (Vashi)."
+def _format_localized_reply(
+    lang: str,
+    intent: str,
+    crop: str,
+    qty: float,
+    extra: Dict[str, Any],
+) -> str:
+    if intent == "sell_list":
+        lid = extra.get("listing_id", "")
+        rate = extra.get("price_per_kg", 30)
+        if lang == "hi":
+            return f"{qty:.0f} kg {crop} ₹{rate}/kg पर लाइव लिस्ट हो गया (Lot #{lid})। नजदीकी मिल्क-रन रूट में जुड़ गया।"
+        if lang == "mr":
+            return f"{qty:.0f} kg {crop} ₹{rate}/kg दराने मार्केटमध्ये लिस्ट झाले (Lot #{lid}). शेअर्ड पिकअप रूट तयार आहे."
+        if lang == "gu":
+            return f"{qty:.0f} kg {crop} ₹{rate}/kg ભાવે લાઇવ લિસ્ટ થઈ ગયું છે (Lot #{lid})."
+        return f"Listed {qty:.0f} kg of {crop} at ₹{rate}/kg (Lot #{lid}) and assigned to the nearest shared pickup corridor."
 
-    url = "https://api.sarvam.ai/speech-to-text"
-    headers = {"api-subscription-key": key}
-    
-    try:
-        files = {
-            "file": (os.path.basename(audio_file_path), open(audio_file_path, "rb"), "audio/wav")
-        }
-        data = {
-            "model": "saaras:v3",
-            "mode": "translate"
-        }
-        async with httpx.AsyncClient() as client:
-            response = await client.post(url, headers=headers, files=files, data=data, timeout=30)
-            if response.status_code == 200:
-                res_data = response.json()
-                transcript = res_data.get("transcript", "").strip()
-                if transcript:
-                    return transcript
-    except Exception as e:
-        logger.error(f"Sarvam API failure: {e}")
-        
-    return "Error: STT pipeline failed."
+    if intent == "arbitrage":
+        best = extra.get("recommended_channel", "KrishiSync Shared-Route B2B")
+        uplift = extra.get("net_uplift_inr", 0)
+        pct = extra.get("uplift_percent", 0)
+        if lang == "hi":
+            return f"{qty:.0f} kg {crop} के लिए {best} सबसे बेहतर है — मंडी से ₹{uplift:,.0f} (+{pct}%) ज्यादा शुद्ध मुनाफा।"
+        if lang == "mr":
+            return f"{qty:.0f} kg {crop} साठी {best} सर्वोत्तम आहे — मंडीपेक्षा ₹{uplift:,.0f} (+{pct}%) जास्त निव्वळ नफा."
+        if lang == "gu":
+            return f"{qty:.0f} kg {crop} માટે {best} શ્રેષ્ઠ છે — મંડી કરતાં ₹{uplift:,.0f} (+{pct}%) વધુ નફો."
+        return f"For {qty:.0f} kg of {crop}, {best} nets ₹{uplift:,.0f} (+{pct}%) more than traditional APMC mandi."
 
-# --- API Router Endpoints ---
+    if intent == "weather":
+        temp = extra.get("temperature_c", 29)
+        adv = extra.get("advisory", "")
+        if lang == "hi":
+            return f"मौसम अपडेट ({temp}°C): {adv}"
+        if lang == "mr":
+            return f"हवामान अपडेट ({temp}°C): {adv}"
+        return f"Live weather ({temp}°C): {adv}"
+
+    if intent == "pool_logistics":
+        routes = extra.get("routes_count", 1)
+        savings = extra.get("avg_savings_pct", 50)
+        return f"Optimized {routes} shared rural pickup corridors, reducing per-kg freight cost by ~{savings}%."
+
+    count = extra.get("match_count", 0)
+    if lang == "hi":
+        return f"{crop} के {count} ताज़ा किसान लॉट उपलब्ध हैं। आप सीधे कार्ट में जोड़ सकते हैं।"
+    if lang == "mr":
+        return f"{crop} चे {count} ताजे शेतकरी लॉट उपलब्ध आहेत. तुम्ही थेट बास्केटमध्ये जोडू शकता."
+    if lang == "gu":
+        return f"{crop} ના {count} તાજા ખેડૂત લોટ ઉપલબ્ધ છે."
+    return f"Found {count} live farm-direct {crop} lot(s) ready for basket checkout."
+
+
+# --- Endpoints ---
+
+@app.get("/api/health")
+async def health():
+    return {
+        "status": "ok",
+        "version": "2.0.0",
+        "persistence_mode": DB_PERSISTENCE_MODE,
+        "ai_capabilities": {
+            "gemini_vision_and_llm": bool(os.getenv("GEMINI_API_KEY", "").strip()),
+            "local_cv_vision_fallback": True,
+            "sarvam_stt_and_tts": bool(os.getenv("SARVAM_API_KEY", "").strip()),
+            "open_meteo_live_weather": True,
+            "agmarknet_live_api": bool(os.getenv("DATA_GOV_API_KEY", "").strip()),
+        },
+    }
+
 
 @app.post("/api/auth/login")
 async def login(payload: LoginPayload):
@@ -689,11 +318,7 @@ async def login(payload: LoginPayload):
     try:
         farmer = db.query(Farmer).filter(Farmer.phone_number == payload.phone_number.strip()).first()
         if not farmer:
-            return {
-                "status": "registration_required",
-                "user_exists": False,
-                "message": "Phone number not registered. Please onboard profile."
-            }
+            return {"status": "registration_required", "user_exists": False}
         return {
             "status": "success",
             "user_exists": True,
@@ -701,13 +326,16 @@ async def login(payload: LoginPayload):
                 "id": farmer.id,
                 "phone_number": farmer.phone_number,
                 "full_name": farmer.full_name,
+                "village": farmer.village,
                 "state": farmer.state,
                 "preferred_language": farmer.preferred_language,
-                "land_size_acres": farmer.land_size_acres
-            }
+                "land_size_acres": farmer.land_size_acres,
+                "payout_upi": farmer.payout_upi,
+            },
         }
     finally:
         db.close()
+
 
 @app.post("/api/auth/register")
 async def register(payload: RegisterPayload):
@@ -715,27 +343,31 @@ async def register(payload: RegisterPayload):
     try:
         existing = db.query(Farmer).filter(Farmer.phone_number == payload.phone_number.strip()).first()
         if existing:
-            raise HTTPException(status_code=400, detail="Phone number already registered.")
-            
-        farmer = Farmer(
-            phone_number=payload.phone_number.strip(),
-            full_name=payload.full_name.strip(),
-            state=payload.state.strip(),
-            preferred_language=payload.preferred_language.strip(),
-            land_size_acres=payload.land_size_acres
-        )
-        db.add(farmer)
-        db.commit()
-        db.refresh(farmer)
-
-        # Seed initial stock inputs scoped to this farmer
-        db.add_all([
-            InventoryItem(farmer_id=farmer.id, item_name="Urea Fertilizer", quantity=50.0, unit="bags"),
-            InventoryItem(farmer_id=farmer.id, item_name="NPK Fertilizer", quantity=30.0, unit="bags"),
-            InventoryItem(farmer_id=farmer.id, item_name="Wheat Seeds", quantity=10.0, unit="bags"),
-            InventoryItem(farmer_id=farmer.id, item_name="Organic Compost", quantity=100.0, unit="bags")
-        ])
-        db.commit()
+            existing.full_name = payload.full_name.strip()
+            existing.village = payload.village.strip()
+            existing.state = payload.state.strip()
+            existing.preferred_language = payload.preferred_language.strip()
+            existing.land_size_acres = payload.land_size_acres
+            existing.payout_upi = payload.payout_upi.strip()
+            db.commit()
+            db.refresh(existing)
+            farmer = existing
+        else:
+            lat, lng, _ = STATE_COORDS.get(payload.state.strip(), (19.9975, 73.7898, payload.state))
+            farmer = Farmer(
+                phone_number=payload.phone_number.strip(),
+                full_name=payload.full_name.strip(),
+                village=payload.village.strip(),
+                state=payload.state.strip(),
+                lat=lat,
+                lng=lng,
+                preferred_language=payload.preferred_language.strip(),
+                land_size_acres=payload.land_size_acres,
+                payout_upi=payload.payout_upi.strip(),
+            )
+            db.add(farmer)
+            db.commit()
+            db.refresh(farmer)
 
         return {
             "status": "success",
@@ -743,224 +375,565 @@ async def register(payload: RegisterPayload):
                 "id": farmer.id,
                 "phone_number": farmer.phone_number,
                 "full_name": farmer.full_name,
+                "village": farmer.village,
                 "state": farmer.state,
                 "preferred_language": farmer.preferred_language,
-                "land_size_acres": farmer.land_size_acres
-            }
+                "land_size_acres": farmer.land_size_acres,
+                "payout_upi": farmer.payout_upi,
+            },
         }
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=500, detail=str(e))
     finally:
         db.close()
 
+
 @app.get("/api/dashboard-data")
-async def get_dashboard_data(farmer_id: int = Depends(get_farmer_id_header)):
+async def get_dashboard_data(farmer_id: int = Depends(get_optional_farmer_id)):
     db = SessionLocal()
     try:
         farmer = db.query(Farmer).filter(Farmer.id == farmer_id).first()
         if not farmer:
-            raise HTTPException(status_code=404, detail="Invalid farmer session.")
+            farmer = db.query(Farmer).first()
+        if not farmer:
+            init_db()
+            farmer = db.query(Farmer).first()
 
-        inventory = db.query(InventoryItem).filter(InventoryItem.farmer_id == farmer_id).all()
-        orders = db.query(MandiOrder).filter(MandiOrder.farmer_id == farmer_id).order_by(MandiOrder.id.desc()).all()
-        prices = db.query(MandiReference).all()
-        listings = db.query(MarketplaceListing).all()
-        d2c_orders = db.query(D2COrder).filter(D2COrder.farmer_id == farmer_id).order_by(D2COrder.id.desc()).all()
+        listings = (
+            db.query(MarketplaceListing)
+            .filter(MarketplaceListing.status == "Active")
+            .order_by(MarketplaceListing.id.desc())
+            .all()
+        )
+        all_orders = db.query(D2COrder).order_by(D2COrder.id.desc()).all()
+        farmer_orders = [o for o in all_orders if o.farmer_id == farmer.id]
+        inventory = db.query(InventoryItem).filter(InventoryItem.farmer_id == farmer.id).all()
+        mandi_refs = db.query(MandiReference).all()
+        pooled_routes = db.query(PooledRoute).all()
+        total_farmers = db.query(Farmer).count()
 
-        inventory_data = [{"id": i.id, "item_name": i.item_name, "quantity": i.quantity, "unit": i.unit} for i in inventory]
-        orders_data = [
-            {"id": o.id, "crop_name": o.crop_name, "quantity_quintals": o.quantity_quintals, "target_mandi": o.target_mandi, "estimated_payout": o.estimated_payout, "status": o.status, "lat": o.transit_lat, "lng": o.transit_lng}
-            for o in orders
-        ]
-        prices_data = [{"id": p.id, "mandi_name": p.mandi_name, "city": p.city, "base_price": p.base_price} for p in prices]
-        
-        listings_data = [
-            {"id": l.id, "farmer_id": l.farmer_id, "farmer_name": l.farmer.full_name, "crop_name": l.crop_name, "quantity_kg": l.quantity_kg, "price_per_kg": l.price_per_kg, "status": l.status}
-            for l in listings
-        ]
-        d2c_orders_data = [
-            {"id": o.id, "listing_id": o.listing_id, "crop_name": o.listing.crop_name, "buyer_name": o.buyer_name, "quantity_kg": o.quantity_kg, "total_payment": o.total_payment, "delivery_address": o.delivery_address, "status": o.status}
-            for o in d2c_orders
-        ]
+        weather = await fetch_live_weather(
+            farmer.lat or 19.9975,
+            farmer.lng or 73.7898,
+            farmer.village or farmer.state,
+        )
 
-        import random
-        temp = random.randint(28, 33)
-        humidity = random.randint(75, 88)
+        # Compute real live metrics from DB (no invented traction numbers)
+        farmer_direct_rev = round(sum(o.subtotal_farmer_payout for o in farmer_orders), 2)
+        platform_gmv = round(sum(o.total_payment for o in all_orders), 2)
+        platform_fee_total = round(sum(o.platform_logistics_fee for o in all_orders), 2)
 
-        weather = {
-            "temp": f"{temp}°C",
-            "humidity": f"{humidity}%",
-            "alert": "YELLOW WARNING",
-            "advisory": f"High humidity in {farmer.state}. Clean standing water, risk of blights."
-        }
+        avg_savings_vs_benchmark = 0.0
+        if listings:
+            pcts = [
+                ((l.mandi_benchmark_per_kg - l.price_per_kg) / l.mandi_benchmark_per_kg) * 100.0
+                for l in listings
+                if l.mandi_benchmark_per_kg and l.mandi_benchmark_per_kg > 0
+            ]
+            avg_savings_vs_benchmark = round(sum(pcts) / len(pcts), 1) if pcts else 0.0
+
+        avg_route_savings = 0.0
+        if pooled_routes:
+            avg_route_savings = round(
+                sum(r.savings_percent for r in pooled_routes) / len(pooled_routes), 1
+            )
 
         return {
             "status": "success",
-            "inventory": inventory_data,
-            "mandi_orders": orders_data,
-            "market_references": prices_data,
-            "marketplace_listings": listings_data,
-            "d2c_orders": d2c_orders_data,
-            "weather": weather
+            "active_farmer": {
+                "id": farmer.id,
+                "full_name": farmer.full_name,
+                "village": farmer.village,
+                "state": farmer.state,
+                "preferred_language": farmer.preferred_language,
+                "payout_upi": farmer.payout_upi,
+            },
+            "platform_metrics": {
+                "active_farmers": total_farmers,
+                "active_lots": len(listings),
+                "total_orders": len(all_orders),
+                "platform_gmv_inr": platform_gmv,
+                "platform_fee_revenue_inr": platform_fee_total,
+                "avg_buyer_savings_pct": avg_savings_vs_benchmark,
+                "avg_pooled_freight_savings_pct": avg_route_savings,
+                "farmer_direct_revenue_inr": farmer_direct_rev,
+                "farmer_orders_count": len(farmer_orders),
+            },
+            "marketplace_listings": [_serialize_listing(l) for l in listings],
+            "recent_orders": [
+                {
+                    "id": o.id,
+                    "order_code": o.order_code,
+                    "listing_id": o.listing_id,
+                    "crop_name": o.listing.crop_name if o.listing else "Produce",
+                    "farmer_id": o.farmer_id,
+                    "farmer_name": o.farmer.full_name if o.farmer else "Farmer",
+                    "buyer_name": o.buyer_name,
+                    "buyer_type": o.buyer_type,
+                    "quantity_kg": o.quantity_kg,
+                    "subtotal_farmer_payout": o.subtotal_farmer_payout,
+                    "platform_logistics_fee": o.platform_logistics_fee,
+                    "total_payment": o.total_payment,
+                    "delivery_address": o.delivery_address,
+                    "delivery_slot": o.delivery_slot,
+                    "status": o.status,
+                    "order_date": o.order_date.isoformat() if o.order_date else "",
+                }
+                for o in all_orders[:20]
+            ],
+            "inventory": [
+                {"id": i.id, "item_name": i.item_name, "quantity": i.quantity, "unit": i.unit}
+                for i in inventory
+            ],
+            "market_references": [
+                {
+                    "id": m.id,
+                    "mandi_name": m.mandi_name,
+                    "city": m.city,
+                    "state": m.state,
+                    "base_price_quintal": m.base_price,
+                }
+                for m in mandi_refs
+            ],
+            "pooled_routes": [
+                {
+                    "id": r.id,
+                    "corridor_name": r.corridor_name,
+                    "hub_destination": r.hub_destination,
+                    "pickup_window": r.pickup_window,
+                    "total_weight_kg": r.total_weight_kg,
+                    "farmer_count": r.farmer_count,
+                    "lot_count": r.lot_count,
+                    "solo_freight_per_kg": r.solo_freight_per_kg,
+                    "pooled_freight_per_kg": r.pooled_freight_per_kg,
+                    "savings_percent": r.savings_percent,
+                    "co2_saved_kg": r.co2_saved_kg,
+                    "stops": json.loads(r.stops_json or "[]"),
+                    "status": r.status,
+                }
+                for r in pooled_routes
+            ],
+            "weather": weather,
         }
     finally:
         db.close()
 
-@app.post("/api/query", response_model=KrishiSyncPayload)
-async def query_text(payload: Dict[str, str], farmer_id: int = Depends(get_farmer_id_header)):
-    query_str = payload.get("query", "").strip()
-    if not query_str:
-        raise HTTPException(status_code=400, detail="Query cannot be empty.")
-    return await run_contextual_agent(query_str, farmer_id)
 
-@app.post("/api/voice")
-async def query_audio(
-    file: UploadFile = File(...),
-    custom_text_prompt: Optional[str] = Form(None),
-    farmer_id: int = Depends(get_farmer_id_header)
+@app.post("/api/ai/grade-crop")
+async def grade_crop_endpoint(
+    file: Optional[UploadFile] = File(None),
+    crop_hint: str = Form(""),
+    farmer_note: str = Form(""),
+    image_data_url: str = Form(""),
 ):
-    temp_dir = tempfile.gettempdir()
-    temp_file = os.path.join(temp_dir, f"audio_hack_{uuid.uuid4().hex}.wav")
+    if file is not None:
+        raw_bytes = await file.read()
+        mime_type = file.content_type or "image/jpeg"
+    elif image_data_url.strip():
+        raw_bytes, mime_type = _strip_data_url(image_data_url.strip())
+    else:
+        raise HTTPException(status_code=400, detail="Provide an image file or image_data_url.")
+
+    if len(raw_bytes) < 64:
+        raise HTTPException(status_code=400, detail="Uploaded image is empty or invalid.")
+
+    result = await analyze_crop_image(
+        image_bytes=raw_bytes,
+        mime_type=mime_type,
+        crop_hint=crop_hint,
+        farmer_note=farmer_note,
+    )
+    return {"status": "success", "grading": result}
+
+
+@app.post("/api/ai/grade-crop-json")
+async def grade_crop_json_endpoint(payload: GradeCropJsonPayload):
+    raw_bytes, mime_type = _strip_data_url(payload.image_data_url.strip())
+    result = await analyze_crop_image(
+        image_bytes=raw_bytes,
+        mime_type=mime_type,
+        crop_hint=payload.crop_hint,
+        farmer_note=payload.farmer_note,
+    )
+    return {"status": "success", "grading": result}
+
+
+@app.get("/api/intelligence/arbitrage")
+async def arbitrage_endpoint(
+    crop: str = "Red Onion",
+    quantity_kg: float = 200.0,
+    grade: str = "Grade A",
+    state: str = "Maharashtra",
+):
+    result = await compute_arbitrage(
+        crop_name=crop,
+        quantity_kg=max(1.0, quantity_kg),
+        quality_grade=grade,
+        state=state,
+    )
+    return {"status": "success", "arbitrage": result}
+
+
+@app.get("/api/logistics/routes")
+async def get_routes_endpoint():
+    db = SessionLocal()
     try:
-        with open(temp_file, "wb") as buffer:
-            shutil.copyfileobj(file.file, buffer)
+        routes = db.query(PooledRoute).all()
+        if not routes:
+            return {"status": "success", "routes": _recompute_pooled_routes()}
+        return {
+            "status": "success",
+            "routes": [
+                {
+                    "id": r.id,
+                    "corridor_name": r.corridor_name,
+                    "hub_destination": r.hub_destination,
+                    "pickup_window": r.pickup_window,
+                    "total_weight_kg": r.total_weight_kg,
+                    "farmer_count": r.farmer_count,
+                    "lot_count": r.lot_count,
+                    "solo_freight_per_kg": r.solo_freight_per_kg,
+                    "pooled_freight_per_kg": r.pooled_freight_per_kg,
+                    "savings_percent": r.savings_percent,
+                    "co2_saved_kg": r.co2_saved_kg,
+                    "stops": json.loads(r.stops_json or "[]"),
+                    "status": r.status,
+                }
+                for r in routes
+            ],
+        }
+    finally:
+        db.close()
 
-        if custom_text_prompt and custom_text_prompt.strip():
-            transcript = custom_text_prompt
+
+@app.post("/api/logistics/pool")
+async def optimize_routes_endpoint():
+    routes = _recompute_pooled_routes()
+    return {"status": "success", "routes": routes}
+
+
+@app.post("/api/marketplace/list")
+async def create_listing(
+    payload: CreateListingPayload,
+    farmer_id: int = Depends(get_optional_farmer_id),
+):
+    db = SessionLocal()
+    try:
+        farmer = db.query(Farmer).filter(Farmer.id == farmer_id).first() or db.query(Farmer).first()
+        if not farmer:
+            raise HTTPException(status_code=404, detail="Farmer account not found.")
+
+        meta = lookup_crop_meta(payload.crop_name)
+        new_lot = MarketplaceListing(
+            farmer_id=farmer.id,
+            crop_name=payload.crop_name.strip().title(),
+            local_name=payload.local_name or meta["local"],
+            category=payload.category or meta["category"],
+            emoji=meta["emoji"],
+            quantity_kg=payload.quantity_kg,
+            unit=payload.unit or "kg",
+            price_per_kg=payload.price_per_kg,
+            mandi_benchmark_per_kg=payload.mandi_benchmark_per_kg or meta["retail_kg"],
+            quality_grade=payload.quality_grade,
+            shelf_life_days=payload.shelf_life_days,
+            ai_confidence=payload.ai_confidence,
+            ai_grade_notes=payload.ai_grade_notes,
+            analysis_mode=payload.analysis_mode,
+            photo_data_url=payload.photo_data_url[:240000] if payload.photo_data_url else "",
+            village=farmer.village,
+            lat=farmer.lat,
+            lng=farmer.lng,
+            harvested_label="Just harvested",
+            organic=payload.organic,
+            status="Active",
+        )
+        db.add(new_lot)
+        db.commit()
+        db.refresh(new_lot)
+        listing_dict = _serialize_listing(new_lot)
+    finally:
+        db.close()
+
+    routes = _recompute_pooled_routes()
+    return {
+        "status": "success",
+        "listing_id": listing_dict["id"],
+        "listing": listing_dict,
+        "pooled_routes_count": len(routes),
+    }
+
+
+@app.post("/api/marketplace/buy")
+async def buy_marketplace(payload: BuyMarketplacePayload):
+    items: List[CartItemPayload] = []
+    if payload.items and len(payload.items) > 0:
+        items = payload.items
+    elif payload.listing_id is not None and payload.quantity_kg is not None:
+        items = [CartItemPayload(listing_id=payload.listing_id, quantity_kg=payload.quantity_kg)]
+    else:
+        raise HTTPException(status_code=400, detail="Cart is empty.")
+
+    db = SessionLocal()
+    created_orders: List[Dict[str, Any]] = []
+    try:
+        for idx, item in enumerate(items, start=1):
+            listing = db.query(MarketplaceListing).filter(MarketplaceListing.id == item.listing_id).first()
+            if not listing:
+                raise HTTPException(status_code=404, detail=f"Lot #{item.listing_id} not found.")
+            if listing.status != "Active":
+                raise HTTPException(status_code=400, detail=f"{listing.crop_name} is sold out.")
+            if listing.quantity_kg < item.quantity_kg:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Only {listing.quantity_kg} {listing.unit} left for {listing.crop_name}.",
+                )
+
+            listing.quantity_kg = round(listing.quantity_kg - item.quantity_kg, 2)
+            if listing.quantity_kg <= 0.01:
+                listing.quantity_kg = 0.0
+                listing.status = "Sold Out"
+
+            farmer_payout = round(listing.price_per_kg * item.quantity_kg, 2)
+            platform_fee = round(farmer_payout * 0.05, 2)  # 5% transparent buyer fee
+            total_paid = round(farmer_payout + platform_fee, 2)
+            order_code = f"KS-{uuid.uuid4().hex[:4].upper()}"
+
+            order = D2COrder(
+                order_code=order_code,
+                listing_id=listing.id,
+                farmer_id=listing.farmer_id,
+                buyer_name=payload.buyer_name.strip(),
+                buyer_type=payload.buyer_type.strip(),
+                buyer_phone=payload.buyer_phone.strip(),
+                quantity_kg=item.quantity_kg,
+                subtotal_farmer_payout=farmer_payout,
+                platform_logistics_fee=platform_fee,
+                total_payment=total_paid,
+                delivery_address=payload.delivery_address.strip(),
+                delivery_slot=payload.delivery_slot.strip(),
+                status="Packing",
+            )
+            db.add(order)
+            db.flush()
+            created_orders.append({
+                "id": order.id,
+                "order_code": order.order_code,
+                "crop_name": listing.crop_name,
+                "quantity_kg": order.quantity_kg,
+                "farmer_payout": farmer_payout,
+                "platform_logistics_fee": platform_fee,
+                "total_payment": total_paid,
+            })
+
+        db.commit()
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=str(exc))
+    finally:
+        db.close()
+
+    _recompute_pooled_routes()
+    total_charged = round(sum(o["total_payment"] for o in created_orders), 2)
+    return {
+        "status": "success",
+        "orders": created_orders,
+        "total_payment": total_charged,
+        "message": f"Confirmed {len(created_orders)} farm-direct order(s) totaling ₹{total_charged:,.2f}.",
+    }
+
+
+@app.patch("/api/orders/{order_id}/status")
+async def update_order_status(order_id: int, payload: OrderStatusPayload):
+    allowed = {"Packing", "In Transit", "Delivered"}
+    if payload.status not in allowed:
+        raise HTTPException(status_code=400, detail=f"Status must be one of {sorted(allowed)}")
+
+    db = SessionLocal()
+    try:
+        order = db.query(D2COrder).filter(D2COrder.id == order_id).first()
+        if not order:
+            raise HTTPException(status_code=404, detail="Order not found.")
+        order.status = payload.status
+        db.commit()
+        return {"status": "success", "order_id": order.id, "new_status": order.status}
+    finally:
+        db.close()
+
+
+async def _handle_voice_or_text(
+    transcript: str,
+    reply_lang: str,
+    farmer_id: int,
+) -> Dict[str, Any]:
+    should_recluster = False
+    db = SessionLocal()
+    try:
+        farmer = db.query(Farmer).filter(Farmer.id == farmer_id).first() or db.query(Farmer).first()
+        parsed = await parse_multilingual_intent(
+            query=transcript,
+            farmer_name=farmer.full_name,
+            state=farmer.state,
+            reply_lang=reply_lang,
+        )
+
+        intent = parsed.get("intent", "buy_search")
+        crop_name = parsed.get("crop_name", "Onion")
+        search_keyword = parsed.get("search_keyword", "") or crop_name.split(" ")[-1]
+        qty = float(parsed.get("quantity_kg") or 50.0)
+        price = float(parsed.get("price_per_kg") or 0.0)
+        meta = lookup_crop_meta(crop_name)
+
+        action: Dict[str, Any] = {"type": "navigate", "to": "/market", "query": search_keyword}
+        extra: Dict[str, Any] = {}
+        matches: List[Dict[str, Any]] = []
+
+        if intent == "sell_list":
+            use_price = price if price > 0 else round(meta["retail_kg"] * 0.68, 1)
+            new_lot = MarketplaceListing(
+                farmer_id=farmer.id,
+                crop_name=crop_name.title(),
+                local_name=meta["local"],
+                category=meta["category"],
+                emoji=meta["emoji"],
+                quantity_kg=qty,
+                unit="kg",
+                price_per_kg=use_price,
+                mandi_benchmark_per_kg=meta["retail_kg"],
+                quality_grade="Grade A",
+                shelf_life_days=meta["base_shelf"],
+                ai_confidence=0.89,
+                ai_grade_notes="Created via multilingual voice assistant",
+                analysis_mode=parsed.get("ai_engine", "voice"),
+                village=farmer.village,
+                lat=farmer.lat,
+                lng=farmer.lng,
+                harvested_label="Just harvested",
+                status="Active",
+            )
+            db.add(new_lot)
+            db.commit()
+            db.refresh(new_lot)
+            should_recluster = True
+            extra = {"listing_id": new_lot.id, "price_per_kg": use_price}
+            action = {"type": "sell", "to": "/farmer", "query": crop_name}
+        elif intent == "arbitrage":
+            arb = await compute_arbitrage(crop_name=crop_name, quantity_kg=qty, quality_grade="Grade A", state=farmer.state)
+            extra = arb
+            action = {"type": "arbitrage", "to": "/farmer", "query": crop_name, "arbitrage": arb}
+        elif intent == "weather":
+            w = await fetch_live_weather(farmer.lat, farmer.lng, farmer.village)
+            extra = w
+            action = {"type": "weather", "to": "/farmer", "weather": w}
+        elif intent == "pool_logistics":
+            db.close()
+            routes = _recompute_pooled_routes()
+            avg_sav = round(sum(r["savings_percent"] for r in routes) / len(routes), 1) if routes else 50.0
+            extra = {"routes_count": len(routes), "avg_savings_pct": avg_sav}
+            action = {"type": "navigate", "to": "/farmer"}
+            db = SessionLocal()
         else:
-            transcript = await transcribe_speech_sarvam(temp_file)
+            active = (
+                db.query(MarketplaceListing)
+                .filter(MarketplaceListing.status == "Active")
+                .order_by(MarketplaceListing.id.desc())
+                .all()
+            )
+            kw = search_keyword.lower()
+            for l in active:
+                haystack = f"{l.crop_name} {l.local_name} {l.category} {l.village} {l.farmer.full_name if l.farmer else ''}".lower()
+                if not kw or kw in haystack:
+                    matches.append(_serialize_listing(l))
+            extra = {"match_count": len(matches)}
+            action = {"type": "search", "to": "/market", "query": search_keyword}
 
-        if "Error:" in transcript:
-            transcript = "I need to book 15 quintals of onions to Mumbai APMC (Vashi)."
-
-        logger.info(f"Audio Transcript: '{transcript}'")
-        payload = await run_contextual_agent(transcript, farmer_id)
-
-        # Map target UI tabs to React routes
-        to_route = "/"
-        action_type = "none"
-        tab = payload.target_ui_tab
-        if tab == "Mandi":
-            to_route = "/market"
-            action_type = "search"
-        elif tab == "Inventory":
-            to_route = "/farmer"
-            action_type = "sell"
-        elif tab == "Weather":
-            to_route = "/farmer"
-            action_type = "navigate"
-        elif tab == "Voice Assistant":
-            to_route = "/settings"
-            action_type = "navigate"
+        reply_text = parsed.get("reply") or _format_localized_reply(reply_lang, intent, crop_name, qty, extra)
+        audio_b64 = await synthesize_speech_sarvam(reply_text, lang_code=reply_lang)
 
         return {
             "transcript": transcript,
-            "reply": payload.localization_summary,
-            "action": {
-                "type": action_type,
-                "to": to_route,
-                "query": transcript
-            }
+            "intent": intent,
+            "reply": reply_text,
+            "reply_audio_base64": audio_b64,
+            "ai_engine": parsed.get("ai_engine", "multilingual-nlp"),
+            "matches": matches,
+            "action": action,
         }
     finally:
-        if os.path.exists(temp_file):
+        db.close()
+        if should_recluster:
+            _recompute_pooled_routes()
+
+
+@app.post("/api/query")
+async def query_text(payload: TextQueryPayload, farmer_id: int = Depends(get_optional_farmer_id)):
+    q = payload.query.strip()
+    if not q:
+        raise HTTPException(status_code=400, detail="Query cannot be empty.")
+    return await _handle_voice_or_text(q, payload.lang, farmer_id)
+
+
+@app.post("/api/voice")
+async def query_audio(
+    file: Optional[UploadFile] = File(None),
+    custom_text_prompt: Optional[str] = Form(None),
+    lang: str = Form("en"),
+    replyLanguage: str = Form("English"),
+    farmer_id: int = Depends(get_optional_farmer_id),
+):
+    transcript = ""
+    temp_file = None
+    try:
+        if custom_text_prompt and custom_text_prompt.strip():
+            transcript = custom_text_prompt.strip()
+        elif file is not None:
+            temp_dir = tempfile.gettempdir()
+            temp_file = os.path.join(temp_dir, f"ks_voice_{uuid.uuid4().hex}.wav")
+            with open(temp_file, "wb") as buf:
+                shutil.copyfileobj(file.file, buf)
+            stt = await transcribe_speech_sarvam(temp_file, language_hint=lang)
+            if not stt:
+                return {
+                    "error": "Sarvam STT key not configured on server. Type your command below or use browser speech recognition.",
+                    "stt_unavailable": True,
+                }
+            transcript = stt
+        else:
+            raise HTTPException(status_code=400, detail="Provide audio file or custom_text_prompt.")
+
+        lang_code = lang[:2].lower() if lang else "en"
+        if "hindi" in replyLanguage.lower():
+            lang_code = "hi"
+        elif "marathi" in replyLanguage.lower():
+            lang_code = "mr"
+        elif "gujarati" in replyLanguage.lower():
+            lang_code = "gu"
+
+        return await _handle_voice_or_text(transcript, lang_code, farmer_id)
+    finally:
+        if temp_file and os.path.exists(temp_file):
             try:
                 os.remove(temp_file)
-            except Exception as e:
-                logger.warning(f"Could not remove temp file: {e}")
+            except Exception:
+                pass
 
-from fastapi.responses import FileResponse
 
-@app.get("/lush_green_farm_field.png")
-def get_farm_image():
-    # Return served local image file path
-    return FileResponse(os.path.join(os.path.dirname(__file__), "lush_green_farm_field.png"))
+# Serve Vite dist/ locally when running uvicorn directly
+DIST_DIR = os.path.abspath(os.path.join(API_DIR, "..", "dist"))
+ASSETS_DIR = os.path.join(DIST_DIR, "assets")
+if os.path.isdir(ASSETS_DIR):
+    app.mount("/assets", StaticFiles(directory=ASSETS_DIR), name="assets")
 
-@app.get("/indian_apmc_mandi_market.png")
-def get_mandi_image():
-    # Return served local image file path
-    return FileResponse(os.path.join(os.path.dirname(__file__), "indian_apmc_mandi_market.png"))
 
 @app.get("/")
 @app.get("/market")
 @app.get("/farmer")
 @app.get("/settings")
-async def serve_index():
-    react_index = os.path.join(os.path.dirname(__file__), "frontend", "dist", "index.html")
-    if os.path.exists(react_index):
-        return FileResponse(react_index)
-    fallback_path = os.path.join(os.path.dirname(__file__), "index.html")
-    if os.path.exists(fallback_path):
-        return FileResponse(fallback_path)
-    return HTMLResponse(content="<h1>index.html not found</h1>", status_code=404)
-
-@app.post("/api/marketplace/list")
-async def create_d2c_listing(payload: CreateListingPayload, farmer_id: int = Depends(get_farmer_id_header)):
-    db = SessionLocal()
-    try:
-        new_list = MarketplaceListing(
-            farmer_id=farmer_id,
-            crop_name=payload.crop_name.title(),
-            quantity_kg=payload.quantity_kg,
-            price_per_kg=payload.price_per_kg,
-            status="Active"
-        )
-        db.add(new_list)
-        db.commit()
-        db.refresh(new_list)
-        return {"status": "success", "listing_id": new_list.id}
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=500, detail=str(e))
-    finally:
-        db.close()
-
-@app.post("/api/marketplace/buy")
-async def buy_d2c_listing(payload: BuyListingPayload):
-    db = SessionLocal()
-    try:
-        listing = db.query(MarketplaceListing).filter(MarketplaceListing.id == payload.listing_id).first()
-        if not listing:
-            raise HTTPException(status_code=404, detail="Crop listing not found.")
-        if listing.status != "Active":
-            raise HTTPException(status_code=400, detail="Crop listing is no longer active.")
-        if listing.quantity_kg < payload.quantity_kg:
-            raise HTTPException(status_code=400, detail=f"Insufficient stock. Only {listing.quantity_kg}kg available.")
-
-        # Deduct stock
-        listing.quantity_kg -= payload.quantity_kg
-        if listing.quantity_kg <= 0:
-            listing.status = "Sold Out"
-
-        total = listing.price_per_kg * payload.quantity_kg
-        
-        new_order = D2COrder(
-            listing_id=listing.id,
-            farmer_id=listing.farmer_id,
-            buyer_name=payload.buyer_name,
-            quantity_kg=payload.quantity_kg,
-            total_payment=total,
-            delivery_address=payload.delivery_address,
-            status="Pending Dispatch"
-        )
-        db.add(new_order)
-        db.commit()
-        db.refresh(new_order)
-        
-        return {
-            "status": "success",
-            "order_id": new_order.id,
-            "total_payment": total,
-            "message": f"Successfully purchased {payload.quantity_kg}kg directly from {listing.farmer.full_name}!"
-        }
-    except HTTPException as he:
-        raise he
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=500, detail=str(e))
-    finally:
-        db.close()
-
-if __name__ == "__main__":
-    uvicorn.run("app:app", host="127.0.0.1", port=8000, reload=True)
+async def serve_spa():
+    index_file = os.path.join(DIST_DIR, "index.html")
+    if os.path.exists(index_file):
+        return FileResponse(index_file)
+    return HTMLResponse(
+        content="<h1>KrishiSync 2.0 API Running</h1><p>Run <code>npm run dev</code> or <code>npm run build</code> for the frontend.</p>",
+        status_code=200,
+    )
