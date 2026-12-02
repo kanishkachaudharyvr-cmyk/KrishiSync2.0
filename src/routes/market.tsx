@@ -26,7 +26,9 @@ function Market() {
   const { farmer, customer } = useRole();
   const [cat, setCat] = useState<(typeof categories)[number]>("All");
   const [grade, setGrade] = useState<(typeof grades)[number]>("All");
-  const [organicOnly, setOrganicOnly] = useState(customer.organicOnly);
+  const [segment, setSegment] = useState<"all" | "horeca" | "organic">(
+    customer.organicOnly ? "organic" : "all",
+  );
   const [q, setQ] = useState(initialQ);
 
   useEffect(() => {
@@ -45,114 +47,142 @@ function Market() {
       listings.filter((p) => {
         if (cat !== "All" && p.category !== cat) return false;
         if (grade !== "All" && p.quality_grade !== grade) return false;
-        if (organicOnly && !p.organic) return false;
+        if (segment === "organic" && !p.organic) return false;
+        if (segment === "horeca" && p.quantity_kg < 80) return false;
         if (q.trim() !== "") {
-          const hay = `${p.crop_name} ${p.local_name} ${p.farmer_name} ${p.village} ${p.category}`.toLowerCase();
+          const hay =
+            `${p.crop_name} ${p.local_name} ${p.farmer_name} ${p.village} ${p.category}`.toLowerCase();
           return hay.includes(q.trim().toLowerCase());
         }
         return true;
       }),
-    [listings, cat, grade, organicOnly, q],
+    [listings, cat, grade, segment, q],
   );
 
   return (
-    <div className="min-h-screen field-bg">
+    <div className="flex min-h-screen flex-col bg-surface text-on-surface">
       <SiteHeader />
 
-      <main className="mx-auto max-w-6xl px-5 pb-20 pt-10">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <h1 className="text-4xl">Live AI-Graded Market</h1>
-            <p className="mt-2 max-w-xl text-muted-foreground">
-              Every lot below is live from the database, verified with AI quality grading,
-              shelf-life estimate, and village origin.
-            </p>
+      <main className="mx-auto flex w-full max-w-[1344px] flex-1 flex-col gap-5 px-4 py-6 lg:px-8">
+        {/* Header + Segment Pills */}
+        <section className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="font-headline text-3xl font-bold tracking-tight text-on-surface">
+              Live Harvest Market
+            </h1>
+            <span className="inline-flex items-center gap-2 rounded-full border border-outline-variant bg-surface-container px-3 py-1 font-mono text-xs text-on-surface-variant">
+              <span className="ks-pulse-dot h-2 w-2 rounded-full bg-primary" />
+              Synced with Farm Desk
+            </span>
           </div>
-          <label className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2 text-sm text-muted-foreground">
-            <input
-              type="checkbox"
-              checked={organicOnly}
-              onChange={(e) => setOrganicOnly(e.target.checked)}
-              className="h-4 w-4 accent-primary"
-            />
-            Organic only
-          </label>
-        </div>
+
+          <div
+            role="group"
+            aria-label="Buyer segment filter"
+            className="inline-flex items-center rounded-full border border-outline-variant bg-surface-container-low p-1"
+          >
+            {(
+              [
+                ["all", "All Buyers"],
+                ["horeca", "HoReCa Bulk (80kg+)"],
+                ["organic", "Organic Only"],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setSegment(key)}
+                className={
+                  "rounded-full px-3.5 py-1.5 font-label text-xs font-semibold transition-colors " +
+                  (segment === key
+                    ? "bg-surface-container text-on-surface shadow-sm"
+                    : "text-on-surface-variant hover:text-on-surface")
+                }
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </section>
 
         {intent === "buy" && q.trim() !== "" && (
-          <div className="mt-5 flex flex-wrap items-center gap-2 rounded-2xl border border-primary/40 bg-accent px-4 py-3 text-sm text-accent-foreground">
-            <Mic className="h-4 w-4 shrink-0 text-primary" />
+          <div className="flex flex-wrap items-center gap-2 rounded-md border border-primary/40 bg-primary-container/50 px-4 py-3 text-sm text-on-primary-container">
+            <Mic className="h-4 w-4 shrink-0 text-emerald-deep" />
             <span>
               Voice search for <strong>{q}</strong> — {list.length}{" "}
-              {list.length === 1 ? "lot" : "lots"} available right now.
+              {list.length === 1 ? "lot" : "lots"} ready for basket checkout.
             </span>
           </div>
         )}
 
-        <div className="mt-7 grid gap-3 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
-          <div className="relative min-w-0">
-            <Search className="absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+        {/* Unified Search + Filter Bar */}
+        <section className="flex flex-col gap-3 rounded-md border border-outline-variant bg-surface-container p-4 card-ambient">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-on-surface-variant" />
             <input
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder="Search crop, farmer or village…"
-              className="w-full rounded-full border border-border bg-card py-3 pl-11 pr-4 text-sm outline-none transition-shadow placeholder:text-muted-foreground focus:ring-2 focus:ring-primary/30"
+              placeholder="Search crop, village, or farmer..."
+              className="w-full rounded-full border border-outline-variant bg-surface-container-low py-2.5 pl-11 pr-4 text-sm text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
             />
           </div>
-          <div className="flex flex-wrap gap-2">
-            {categories.map((c) => (
-              <button
-                key={c}
-                onClick={() => setCat(c)}
-                className={
-                  "rounded-full border px-4 py-2 text-sm transition-colors " +
-                  (cat === c
-                    ? "border-primary bg-primary text-primary-foreground"
-                    : "border-border bg-card text-muted-foreground hover:text-foreground")
-                }
-              >
-                {c}
-              </button>
-            ))}
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {categories.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => setCat(c)}
+                  className={
+                    "rounded-full px-3.5 py-1.5 font-label text-xs font-semibold transition-colors " +
+                    (cat === c
+                      ? "bg-command-panel text-on-command-panel"
+                      : "bg-surface-container-low text-on-surface-variant hover:text-on-surface")
+                  }
+                >
+                  {c}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {grades.map((g) => (
+                <button
+                  key={g}
+                  type="button"
+                  onClick={() => setGrade(g)}
+                  className={
+                    "rounded-full border px-3 py-1 font-label text-[11px] font-semibold transition-colors " +
+                    (grade === g
+                      ? "border-primary/40 bg-primary-container text-on-primary-container"
+                      : "border-outline-variant bg-surface-container text-on-surface-variant hover:border-primary")
+                  }
+                >
+                  {g === "All" ? "All Grades" : g}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
+        </section>
 
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <span className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-            AI Grade:
-          </span>
-          {grades.map((g) => (
-            <button
-              key={g}
-              onClick={() => setGrade(g)}
-              className={
-                "rounded-full border px-3 py-1 text-xs transition-colors " +
-                (grade === g
-                  ? "border-primary bg-secondary font-medium text-secondary-foreground"
-                  : "border-border bg-card text-muted-foreground hover:text-foreground")
-              }
-            >
-              {g}
-            </button>
-          ))}
-        </div>
-
+        {/* Grid */}
         {isLoading ? (
-          <div className="mt-16 flex items-center justify-center gap-2 text-muted-foreground">
+          <div className="flex items-center justify-center gap-2 py-20 text-on-surface-variant">
             <Loader2 className="h-5 w-5 animate-spin text-primary" />
             Loading live farm lots...
           </div>
         ) : (
-          <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <section className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
             {list.map((item) => (
               <ProduceCard key={item.id} item={item} />
             ))}
-          </div>
+          </section>
         )}
 
         {!isLoading && list.length === 0 && (
-          <p className="mt-16 text-center text-muted-foreground">
-            No lots match that filter. Clear search or list a new lot from Farmer Desk.
+          <p className="py-16 text-center text-sm text-on-surface-variant">
+            No lots match your current filter. Clear search or list a new lot via List Harvest.
           </p>
         )}
       </main>

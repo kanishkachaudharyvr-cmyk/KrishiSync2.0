@@ -2,17 +2,78 @@
 @tailwind components;
 @tailwind utilities;
 
-@layer components {
-  .bento-tile {
-    @apply rounded-3xl border border-slate-200 bg-white/80 backdrop-blur-md overflow-hidden transition-all duration-200 hover:border-emerald-500/30 hover:shadow-lg shadow-sm;
+@layer base {
+  body {
+    @apply bg-surface text-on-surface font-body antialiased selection:bg-primary-container selection:text-on-primary-container;
   }
-  
-  .field-bg {
-    background-color: #f7faf8;
-    background-image: 
-      radial-gradient(at 0% 0%, rgba(16, 185, 129, 0.08) 0px, transparent 50%),
-      radial-gradient(at 100% 100%, rgba(245, 158, 11, 0.04) 0px, transparent 50%);
-    @apply text-slate-800 min-h-screen;
+}
+
+@layer components {
+  .hero-emerald-glow {
+    background-image: radial-gradient(
+      circle at 76% 32%,
+      rgba(16, 185, 129, 0.22) 0%,
+      rgba(16, 185, 129, 0.06) 38%,
+      rgba(11, 36, 25, 0) 68%
+    );
+  }
+
+  .telemetry-glow {
+    background-image: radial-gradient(
+      circle at 80% 18%,
+      rgba(16, 185, 129, 0.18) 0%,
+      rgba(11, 36, 25, 0) 62%
+    );
+  }
+
+  .copilot-glow {
+    box-shadow: 0 24px 48px -12px rgba(11, 36, 25, 0.45), 0 0 0 1px rgba(16, 185, 129, 0.35);
+  }
+
+  .card-ambient {
+    box-shadow: 0 4px 20px -2px rgba(11, 36, 25, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  }
+
+  .drawer-shadow {
+    box-shadow: -8px 0 32px -4px rgba(11, 36, 25, 0.12);
+  }
+
+  .mic-glow {
+    box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.24), 0 0 22px rgba(16, 185, 129, 0.4);
+  }
+
+  .ks-card {
+    @apply rounded-lg bg-surface-container border border-outline-variant card-ambient transition-all duration-200;
+  }
+
+  .ks-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 14px 32px -8px rgba(11, 36, 25, 0.1), 0 0 0 1px rgba(16, 185, 129, 0.28);
+  }
+
+  .ks-pulse-dot {
+    position: relative;
+  }
+
+  .ks-pulse-dot::after {
+    content: "";
+    position: absolute;
+    inset: -3px;
+    border-radius: 9999px;
+    border: 1.5px solid rgba(16, 185, 129, 0.65);
+    animation: ksPulseRing 2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  }
+}
+
+@keyframes ksPulseRing {
+  0% {
+    transform: scale(0.9);
+    opacity: 0.9;
+  }
+  75%,
+  100% {
+    transform: scale(1.9);
+    opacity: 0;
   }
 }
 
@@ -22,7 +83,7 @@
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #f1f5f9;
+  background: #f3f4f1;
 }
 ::-webkit-scrollbar-thumb {
   background: #cbd5e1;

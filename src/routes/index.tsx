@@ -1,14 +1,24 @@
 import { createRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Route as RootRoute } from "./__root";
-import { ArrowRight, Banknote, Camera, CloudRain, Route as RouteIcon, ShieldCheck, Truck } from "lucide-react";
-import heroFarm from "@/assets/hero-farm.jpg";
-import produceBasket from "@/assets/produce-basket.jpg";
-import delivery from "@/assets/delivery.jpg";
+import {
+  BarChart3,
+  Camera,
+  CheckCircle2,
+  Clock,
+  Route as RouteIcon,
+  ScanLine,
+  ShieldCheck,
+  TrendingUp,
+  Truck,
+  Wallet,
+} from "lucide-react";
 import { SiteHeader, SiteFooter } from "@/components/site-header";
 import { ProduceCard } from "@/components/produce-card";
 import { fetchDashboard } from "@/lib/api";
 import { useRole } from "@/lib/role-context";
+import { useCart } from "@/lib/cart-context";
+import { HERO_PREVIEW_IMAGE } from "@/lib/crop-images";
 
 export const Route = createRoute({
   getParentRoute: () => RootRoute,
@@ -18,6 +28,8 @@ export const Route = createRoute({
 
 function Home() {
   const { farmer } = useRole();
+  const { setGraderOpen } = useCart();
+
   const { data } = useQuery({
     queryKey: ["dashboard-data", farmer.id],
     queryFn: () => fetchDashboard(farmer.id),
@@ -25,185 +37,338 @@ function Home() {
 
   const listings = data?.marketplace_listings ?? [];
   const metrics = data?.platform_metrics;
+  const firstRoute = data?.pooled_routes?.[0];
+  const heroLot = listings[1] || listings[0];
 
   return (
-    <div className="min-h-screen field-bg">
+    <div className="flex min-h-screen flex-col bg-surface text-on-surface">
       <SiteHeader />
 
-      <main className="mx-auto max-w-6xl px-5 pb-20">
-        <section className="grid gap-4 pt-8 md:grid-cols-3 md:grid-rows-[auto_auto]">
-          <div className="bento-tile relative md:col-span-2 md:row-span-2">
-            <img
-              src={heroFarm}
-              alt="Farmer tending rows of leafy greens at sunrise"
-              width={1600}
-              height={1104}
-              className="h-64 w-full object-cover md:h-full md:min-h-[26rem]"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-foreground/85 via-foreground/30 to-transparent" />
-            <div className="absolute inset-x-0 bottom-0 p-6 md:p-9">
-              <p className="text-xs uppercase tracking-[0.2em] text-primary-foreground/80">
-                खेत से सीधे घर और किचन तक · AI-Verified Supply Chain
-              </p>
-              <h1 className="mt-3 max-w-xl font-display text-4xl leading-[1.05] text-primary-foreground md:text-5xl">
-                Snap & speak in any Indian language. AI grades, prices & pools your harvest.
+      <main className="mx-auto flex w-full max-w-[1344px] flex-1 flex-col gap-10 px-4 py-6 lg:px-8">
+        {/* 1. Dark #0B2419 Hero Split Showcase */}
+        <section className="hero-emerald-glow rounded-xl border border-command-surface bg-command-panel p-6 text-on-command-panel lg:p-10">
+          <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-12">
+            {/* Left Copy & CTAs */}
+            <div className="flex flex-col items-start gap-5 lg:col-span-7">
+              <span className="inline-flex items-center gap-2 rounded-full border border-primary/40 bg-command-surface px-3 py-1 font-mono text-xs text-primary-container">
+                <span className="ks-pulse-dot h-2 w-2 rounded-full bg-primary" />
+                BUILT FOR BHARAT · MULTIMODAL AI
+              </span>
+
+              <h1 className="font-display text-[32px] font-extrabold leading-[1.12] tracking-tight text-on-command-panel lg:text-[48px]">
+                Turn a crop photo &amp; 5-second voice note into guaranteed farm-gate profit.
               </h1>
-              <p className="mt-4 max-w-lg text-sm text-primary-foreground/85">
-                KrishiSync replaces opaque APMC mandi commissions with AI vision quality grading,
-                live weather-aware mandi arbitrage, and shared rural milk-run pickups.
+
+              <p className="max-w-xl text-base leading-relaxed text-on-command-surface/85">
+                Instant vision grading scores harvest quality in seconds, compares lots against
+                live APMC mandi &amp; weather spoilage risk, and dispatches pooled milk-run trucks
+                straight from village clusters to buyers.
               </p>
-              <div className="mt-6 flex flex-wrap gap-3">
+
+              <div className="flex flex-wrap items-center gap-3 pt-1">
                 <Link
                   to="/market"
                   search={{ q: "" }}
-                  className="inline-flex items-center gap-2 rounded-full bg-primary px-5 py-3 text-sm font-medium text-primary-foreground transition-transform hover:translate-x-0.5"
+                  className="inline-flex items-center justify-center rounded-full bg-primary px-6 py-3 font-label text-sm font-bold text-on-primary transition-opacity hover:opacity-90"
                 >
-                  Browse Live Harvest
-                  <ArrowRight className="h-4 w-4" />
+                  Explore Live Harvest →
                 </Link>
-                <Link
-                  to="/farmer"
-                  search={{}}
-                  className="inline-flex items-center gap-2 rounded-full border border-white/30 bg-white/15 px-5 py-3 text-sm font-medium text-white backdrop-blur-sm transition-colors hover:bg-white/25"
+                <button
+                  type="button"
+                  onClick={() => setGraderOpen(true)}
+                  className="inline-flex items-center justify-center gap-2 rounded-full border border-on-command-surface/30 bg-command-surface/65 px-6 py-3 font-label text-sm font-semibold text-on-command-panel transition-colors hover:border-primary"
                 >
-                  Open Farmer AI Desk
-                </Link>
+                  <Camera className="h-4 w-4 text-primary" />
+                  Try AI Crop Grader
+                </button>
               </div>
             </div>
-          </div>
 
-          <div className="bento-tile p-6">
-            <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-              Live Platform Snapshot
-            </p>
-            <p className="mt-3 font-display text-4xl text-primary">
-              {metrics ? `${metrics.avg_buyer_savings_pct}%` : "—"}
-            </p>
-            <p className="mt-1.5 text-sm text-muted-foreground">
-              average buyer savings vs. traditional mandi-retail benchmark across{" "}
-              <strong className="text-foreground">{metrics?.active_lots ?? 0}</strong> active DB lots.
-            </p>
-            <div className="mt-5 grid grid-cols-2 gap-3 border-t border-border pt-4 text-xs">
-              <div>
-                <p className="font-display text-xl text-foreground">{metrics?.active_farmers ?? 0}</p>
-                <p className="text-muted-foreground">Onboarded farmers</p>
-              </div>
-              <div>
-                <p className="font-display text-xl text-foreground">{metrics?.total_orders ?? 0}</p>
-                <p className="text-muted-foreground">Live orders placed</p>
-              </div>
-            </div>
-          </div>
+            {/* Right Interactive AI Vision Preview Card */}
+            <div className="lg:col-span-5">
+              <div className="flex flex-col gap-3 rounded-lg border border-primary/30 bg-command-surface p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <ScanLine className="h-4 w-4 text-primary" />
+                    <span className="font-label text-xs font-semibold text-on-command-surface">
+                      AI Vision Inspection · Lot #{heroLot?.id ?? 1}
+                    </span>
+                  </div>
+                  <span className="shrink-0 rounded-full bg-primary px-2.5 py-0.5 font-mono text-[11px] font-bold text-on-primary tabular-nums">
+                    +{metrics?.avg_buyer_savings_pct ?? 35}% Buyer Margin
+                  </span>
+                </div>
 
-          <div className="bento-tile relative">
-            <img
-              src={produceBasket}
-              alt="Basket of freshly harvested vegetables"
-              width={1024}
-              height={1024}
-              loading="lazy"
-              className="h-40 w-full object-cover"
-            />
-            <div className="p-5">
-              <p className="font-display text-lg">Transparent Unit Economics</p>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Farmers keep <strong>100%</strong> of their listed price. B2B & household buyers pay a
-                flat <strong>5%</strong> pooled-freight & platform fee.
-              </p>
+                <div className="relative overflow-hidden rounded-md border border-on-command-surface/15">
+                  <img
+                    src={heroLot?.photo_data_url || HERO_PREVIEW_IMAGE}
+                    alt={heroLot?.crop_name || "Fresh produce crate under AI inspection"}
+                    className="h-60 w-full object-cover"
+                  />
+
+                  <div className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-full bg-command-panel/90 px-3 py-1 font-mono text-xs text-on-command-panel backdrop-blur-sm tabular-nums border border-primary">
+                    <ShieldCheck className="h-3.5 w-3.5 text-primary" />
+                    {heroLot?.quality_grade ?? "Grade A"} ·{" "}
+                    {Math.round((heroLot?.ai_confidence ?? 0.91) * 100)}% Conf.
+                  </div>
+
+                  <div className="absolute right-3 top-3 inline-flex items-center gap-1 rounded-full bg-secondary px-3 py-1 font-mono text-xs font-semibold text-on-secondary tabular-nums">
+                    <Clock className="h-3.5 w-3.5" />
+                    Shelf Life: {heroLot?.shelf_life_days ?? 4}d
+                  </div>
+
+                  <div className="absolute inset-x-3 bottom-3 flex items-center justify-between gap-2 rounded-DEFAULT border border-on-command-surface/20 bg-command-panel/95 px-3.5 py-2.5 backdrop-blur-sm">
+                    <div>
+                      <span className="block font-label text-[11px] text-on-command-surface/75">
+                        AI Arbitrage Benchmark
+                      </span>
+                      <span className="font-mono text-sm font-semibold text-on-command-panel tabular-nums">
+                        {heroLot?.crop_name ?? "Vine Tomato"}: ₹{heroLot?.price_per_kg ?? 34}/kg vs
+                        ₹{heroLot?.mandi_benchmark_per_kg ?? 52} Mandi
+                      </span>
+                    </div>
+                    <TrendingUp className="h-5 w-5 shrink-0 text-primary" />
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 px-1 font-mono text-xs text-on-command-surface/85 tabular-nums">
+                  <span>
+                    {heroLot?.quantity_kg ?? 140} {heroLot?.unit ?? "kg"} Live Stock
+                  </span>
+                  <span className="font-label font-semibold text-primary">
+                    {heroLot?.village ?? "Junnar, MH"}
+                  </span>
+                </div>
+              </div>
             </div>
           </div>
         </section>
 
-        <section className="mt-6 grid gap-4 md:grid-cols-3">
-          {[
-            {
-              icon: Camera,
-              title: "1. Multimodal AI Crop Grading",
-              body: "Farmer uploads a photo and speaks in Hindi, Marathi or Gujarati. Vision AI grades quality (A/B/C), predicts shelf-life days, and suggests fair pricing.",
-            },
-            {
-              icon: CloudRain,
-              title: "2. Live Weather & Mandi Arbitrage",
-              body: "Combines live Open-Meteo rainfall risk with APMC rates to recommend whether to sell to HoReCa B2B, direct basket, or local mandi—net of freight.",
-            },
-            {
-              icon: RouteIcon,
-              title: "3. Shared Milk-Run Route Pooling",
-              body: `Clusters nearby farms into shared pickup corridors, cutting per-kg freight by ${
-                metrics?.avg_pooled_freight_savings_pct ?? 45
-              }% vs. solo tempo trips.`,
-            },
-          ].map((f) => (
-            <div key={f.title} className="bento-tile p-6">
-              <span className="grid h-10 w-10 place-items-center rounded-xl bg-secondary text-secondary-foreground">
-                <f.icon className="h-5 w-5" />
+        {/* 2. 4-Metric Live Ticker Strip (100% DB-backed) */}
+        <section
+          aria-label="Live supply chain metrics"
+          className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
+        >
+          <article className="ks-card flex flex-col justify-between gap-2 p-5">
+            <div className="flex items-center justify-between">
+              <span className="font-label text-xs font-semibold text-on-surface-variant">
+                Active Verified Lots
               </span>
-              <h2 className="mt-4 text-xl">{f.title}</h2>
-              <p className="mt-2 text-sm text-muted-foreground">{f.body}</p>
+              <span className="ks-pulse-dot h-2 w-2 rounded-full bg-primary" />
             </div>
-          ))}
+            <p className="font-mono text-2xl font-bold text-on-surface tabular-nums">
+              {metrics?.active_lots ?? 0} Lots
+            </p>
+          </article>
+
+          <article className="ks-card flex flex-col justify-between gap-2 p-5">
+            <div className="flex items-center justify-between">
+              <span className="font-label text-xs font-semibold text-on-surface-variant">
+                Avg. Buyer Savings vs Mandi
+              </span>
+              <TrendingUp className="h-4 w-4 text-emerald-deep" />
+            </div>
+            <p className="font-mono text-2xl font-bold text-emerald-deep tabular-nums">
+              -{metrics?.avg_buyer_savings_pct ?? 0}%
+            </p>
+          </article>
+
+          <article className="ks-card flex flex-col justify-between gap-2 p-5">
+            <div className="flex items-center justify-between">
+              <span className="font-label text-xs font-semibold text-on-surface-variant">
+                Pooled Freight Reduction
+              </span>
+              <Truck className="h-4 w-4 text-secondary" />
+            </div>
+            <p className="font-mono text-2xl font-bold text-on-surface tabular-nums">
+              -{metrics?.avg_pooled_freight_savings_pct ?? 0}%
+            </p>
+          </article>
+
+          <article className="ks-card flex flex-col justify-between gap-2 p-5">
+            <div className="flex items-center justify-between">
+              <span className="font-label text-xs font-semibold text-on-surface-variant">
+                Farmer Take-Home
+              </span>
+              <Wallet className="h-4 w-4 text-emerald-deep" />
+            </div>
+            <p className="font-mono text-2xl font-bold text-on-surface tabular-nums">
+              100% · ₹0 Fee
+            </p>
+          </article>
         </section>
 
-        <section className="mt-14">
-          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-4">
-            <div className="min-w-0">
-              <h2 className="text-3xl">Live AI-graded harvest</h2>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Real-time inventory directly from the KrishiSync database — click Add to test live
-                checkout.
+        {/* 3. How AI Carries the Weight */}
+        <section className="flex flex-col gap-5">
+          <div>
+            <h2 className="font-headline text-3xl font-bold tracking-tight text-on-surface">
+              How AI Carries the Weight
+            </h2>
+            <p className="mt-1 text-base text-on-surface-variant">
+              Take the AI out and the supply chain breaks—from photo grading to pooled dispatch.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+            {/* Card 1 */}
+            <article className="ks-card flex flex-col justify-between gap-5 p-6">
+              <div className="flex flex-col gap-2.5">
+                <div className="grid h-11 w-11 place-items-center rounded-DEFAULT bg-primary-container text-on-primary-container">
+                  <Camera className="h-5 w-5" />
+                </div>
+                <h3 className="font-title text-lg font-bold text-on-surface">1. Vision Grading</h3>
+                <p className="text-sm text-on-surface-variant">
+                  Multimodal AI inspects ripeness, surface blemishes, and shelf-life days from a
+                  single smartphone photo.
+                </p>
+              </div>
+              <div className="flex flex-col gap-2 rounded-DEFAULT border border-outline-variant bg-surface-container-low p-3.5">
+                <span className="font-label text-[11px] font-semibold text-on-surface-variant">
+                  Automated Grade Classification
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-primary px-2.5 py-1 font-mono text-[11px] font-semibold text-on-primary">
+                    <CheckCircle2 className="h-3.5 w-3.5" /> Grade A
+                  </span>
+                  <span className="rounded-full border border-outline-variant bg-surface-container px-2.5 py-1 font-mono text-[11px] text-on-surface">
+                    Grade B
+                  </span>
+                  <span className="rounded-full bg-secondary-container px-2.5 py-1 font-mono text-[11px] text-on-secondary-container">
+                    Grade C · Processing
+                  </span>
+                </div>
+              </div>
+            </article>
+
+            {/* Card 2 */}
+            <article className="ks-card flex flex-col justify-between gap-5 p-6">
+              <div className="flex flex-col gap-2.5">
+                <div className="grid h-11 w-11 place-items-center rounded-DEFAULT bg-secondary-container text-on-secondary-container">
+                  <BarChart3 className="h-5 w-5" />
+                </div>
+                <h3 className="font-title text-lg font-bold text-on-surface">
+                  2. Spoilage &amp; Mandi Arbitrage
+                </h3>
+                <p className="text-sm text-on-surface-variant">
+                  Combines live Open-Meteo rainfall risk with APMC benchmarks to lock optimal net
+                  buyer channels.
+                </p>
+              </div>
+              <div className="flex flex-col gap-2 rounded-DEFAULT border border-outline-variant bg-surface-container-low p-3.5">
+                {[
+                  { label: "APMC Retail", w: "100%", val: "₹52/kg", color: "bg-secondary" },
+                  { label: "Shared B2B", w: "72%", val: "₹38/kg", color: "bg-emerald-deep" },
+                  { label: "KrishiSync", w: "64%", val: "₹34/kg", color: "bg-primary" },
+                ].map((bar) => (
+                  <div key={bar.label} className="flex items-center gap-2">
+                    <span className="w-24 shrink-0 font-label text-[11px] font-semibold text-on-surface-variant">
+                      {bar.label}
+                    </span>
+                    <div className="h-2 flex-1 overflow-hidden rounded-full bg-outline-variant">
+                      <div className={`h-full rounded-full ${bar.color}`} style={{ width: bar.w }} />
+                    </div>
+                    <span className="w-12 text-right font-mono text-[11px] font-semibold tabular-nums">
+                      {bar.val}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </article>
+
+            {/* Card 3 */}
+            <article className="ks-card flex flex-col justify-between gap-5 p-6">
+              <div className="flex flex-col gap-2.5">
+                <div className="grid h-11 w-11 place-items-center rounded-DEFAULT bg-command-panel text-primary">
+                  <RouteIcon className="h-5 w-5" />
+                </div>
+                <h3 className="font-title text-lg font-bold text-on-surface">
+                  3. Milk-Run Route Pooling
+                </h3>
+                <p className="text-sm text-on-surface-variant">
+                  Spatial clustering combines nearby village crates along one highway corridor so
+                  smallholders cut freight.
+                </p>
+              </div>
+              <div className="flex flex-col gap-2.5 rounded-DEFAULT border border-outline-variant bg-surface-container-low p-3.5">
+                <div className="flex items-center justify-between">
+                  <span className="font-label text-[11px] font-semibold text-on-surface-variant">
+                    {firstRoute?.corridor_name ?? "Nashik → Junnar → Pune"}
+                  </span>
+                  <span className="font-mono text-[11px] font-semibold text-emerald-deep tabular-nums">
+                    -{firstRoute?.savings_percent ?? 42}% Freight
+                  </span>
+                </div>
+                <div className="flex items-center px-2">
+                  <span className="h-3 w-3 shrink-0 rounded-full border-2 border-surface-container bg-primary" />
+                  <div className="h-0.5 flex-1 bg-primary/60" />
+                  <span className="h-3 w-3 shrink-0 rounded-full border-2 border-surface-container bg-primary" />
+                  <div className="h-0.5 flex-1 bg-command-panel" />
+                  <span className="grid h-4 w-4 shrink-0 place-items-center rounded-full bg-command-panel">
+                    <span className="h-1.5 w-1.5 rounded-full bg-primary" />
+                  </span>
+                </div>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        {/* 4. Live Market Preview Grid */}
+        <section className="flex flex-col gap-5">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h2 className="font-headline text-3xl font-bold tracking-tight text-on-surface">
+                Live Market Preview
+              </h2>
+              <p className="mt-1 text-base text-on-surface-variant">
+                AI-graded farm lots ready for direct checkout and pooled dispatch.
               </p>
             </div>
             <Link
               to="/market"
               search={{ q: "" }}
-              className="shrink-0 text-sm font-medium text-primary hover:underline"
+              className="inline-flex items-center gap-2 rounded-full border border-outline-variant bg-surface-container px-4 py-2 font-mono text-xs font-semibold text-on-surface transition-colors hover:border-primary"
             >
-              See all ({listings.length})
+              <span className="h-2 w-2 rounded-full bg-primary" />
+              See All {listings.length} Live Lots →
             </Link>
           </div>
-          <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
             {listings.slice(0, 6).map((item) => (
               <ProduceCard key={item.id} item={item} />
             ))}
           </div>
         </section>
 
-        <section className="mt-14 grid gap-4 md:grid-cols-3">
-          <div className="bento-tile relative md:col-span-2">
-            <img
-              src={delivery}
-              alt="Crates of produce loaded into a shared delivery van"
-              width={1200}
-              height={800}
-              loading="lazy"
-              className="h-56 w-full object-cover md:h-full"
-            />
-          </div>
-          <div className="bento-tile flex flex-col justify-center p-7">
-            <div className="inline-flex items-center gap-1.5 text-xs font-medium uppercase tracking-wider text-primary">
-              <ShieldCheck className="h-4 w-4" /> Built for Bharat & B2B Buyers
-            </div>
-            <h2 className="mt-3 text-2xl">First 100 Customers Wedge</h2>
-            <p className="mt-2 text-sm text-muted-foreground">
-              We aggregate Nashik–Pune–Mumbai village lots for recurring B2B kitchens (restaurants,
-              hostel messes, kiranas) before scaling household baskets.
-            </p>
-            <div className="mt-4 space-y-1.5 text-xs text-muted-foreground">
-              <p className="flex items-center gap-1.5">
-                <Banknote className="h-3.5 w-3.5 text-primary" /> ₹0 listing fee for farmers
-              </p>
-              <p className="flex items-center gap-1.5">
-                <Truck className="h-3.5 w-3.5 text-primary" /> 5% buyer platform & pooled-freight fee
+        {/* 5. Transparent Business Model Strip */}
+        <section className="rounded-xl border border-outline-variant bg-surface-container p-6 card-ambient lg:p-8">
+          <div className="grid grid-cols-1 items-center gap-6 lg:grid-cols-12">
+            <div className="lg:col-span-7">
+              <span className="font-mono text-xs font-semibold uppercase tracking-wider text-emerald-deep">
+                First 100 Customers Wedge · Business Model
+              </span>
+              <h2 className="mt-2 font-headline text-2xl font-bold text-on-surface">
+                Zero listing fee for farmers. Flat 5% fee paid by buyers.
+              </h2>
+              <p className="mt-2 text-sm text-on-surface-variant">
+                We onboard recurring institutional kitchens (restaurants, hostel messes, kiranas)
+                along village corridors while farmers keep 100% of their listed farm-gate rate.
               </p>
             </div>
-            <Link
-              to="/farmer"
-              search={{ action: "list" }}
-              className="mt-5 inline-flex items-center gap-2 self-start rounded-full bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
-            >
-              Grade & List a Lot
-              <ArrowRight className="h-4 w-4" />
-            </Link>
+            <div className="grid grid-cols-2 gap-3 lg:col-span-5">
+              <div className="rounded-lg bg-command-panel p-4 text-on-command-panel">
+                <p className="font-label text-xs text-on-command-surface/75">Farmer Fee</p>
+                <p className="mt-1 font-mono text-2xl font-bold text-primary tabular-nums">₹0</p>
+                <p className="mt-1 text-[11px] text-on-command-surface/75">100% direct payout</p>
+              </div>
+              <div className="rounded-lg border border-outline-variant bg-surface-container-low p-4">
+                <p className="font-label text-xs text-on-surface-variant">Buyer Platform Fee</p>
+                <p className="mt-1 font-mono text-2xl font-bold text-on-surface tabular-nums">5%</p>
+                <p className="mt-1 text-[11px] text-on-surface-variant">
+                  Covers pooled milk-run + QC
+                </p>
+              </div>
+            </div>
           </div>
         </section>
       </main>

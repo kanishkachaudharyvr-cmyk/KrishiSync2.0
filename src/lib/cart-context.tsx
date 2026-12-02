@@ -10,6 +10,8 @@ type CartCtx = {
   items: CartItem[];
   drawerOpen: boolean;
   setDrawerOpen: (open: boolean) => void;
+  graderOpen: boolean;
+  setGraderOpen: (open: boolean) => void;
   addItem: (listing: ProduceListing, qty?: number) => void;
   updateQty: (listingId: number, qty: number) => void;
   removeItem: (listingId: number) => void;
@@ -26,6 +28,7 @@ const CartContext = createContext<CartCtx | null>(null);
 export function CartProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<CartItem[]>([]);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [graderOpen, setGraderOpen] = useState(false);
 
   const value = useMemo<CartCtx>(() => {
     const addItem = (listing: ProduceListing, qty = 5) => {
@@ -75,6 +78,8 @@ export function CartProvider({ children }: { children: ReactNode }) {
       items,
       drawerOpen,
       setDrawerOpen,
+      graderOpen,
+      setGraderOpen,
       addItem,
       updateQty,
       removeItem,
@@ -85,7 +90,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       grandTotal,
       mandiRetailTotal,
     };
-  }, [items, drawerOpen]);
+  }, [items, drawerOpen, graderOpen]);
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;
 }

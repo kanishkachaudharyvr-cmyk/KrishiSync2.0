@@ -1,8 +1,9 @@
 import { useState, type ChangeEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Camera, Check, Loader2, ShieldCheck, Sparkles, X } from "lucide-react";
+import { ArrowRight, Camera, Check, Loader2, Route, ScanLine, ShieldCheck, X } from "lucide-react";
 import { useRole } from "@/lib/role-context";
 import { createListingApi, gradeCropPhoto, type CropGradingResult } from "@/lib/api";
+import { HERO_PREVIEW_IMAGE } from "@/lib/crop-images";
 
 function compressImageToDataUrl(file: File): Promise<{ dataUrl: string; blob: Blob }> {
   return new Promise((resolve, reject) => {
@@ -43,11 +44,11 @@ function compressImageToDataUrl(file: File): Promise<{ dataUrl: string; blob: Bl
 function generateSampleProduceBlob(kind: "tomato" | "onion"): Promise<{ dataUrl: string; blob: Blob }> {
   return new Promise((resolve) => {
     const canvas = document.createElement("canvas");
-    canvas.width = 320;
-    canvas.height = 240;
+    canvas.width = 360;
+    canvas.height = 260;
     const ctx = canvas.getContext("2d")!;
-    ctx.fillStyle = "#f2efe9";
-    ctx.fillRect(0, 0, 320, 240);
+    ctx.fillStyle = "#162920";
+    ctx.fillRect(0, 0, 360, 260);
 
     const drawFruit = (cx: number, cy: number, r: number, color: string, highlight: string) => {
       const grad = ctx.createRadialGradient(cx - r * 0.3, cy - r * 0.3, r * 0.1, cx, cy, r);
@@ -60,15 +61,15 @@ function generateSampleProduceBlob(kind: "tomato" | "onion"): Promise<{ dataUrl:
     };
 
     if (kind === "tomato") {
-      drawFruit(95, 110, 48, "#b91c1c", "#ef4444");
-      drawFruit(175, 130, 52, "#dc2626", "#f87171");
-      drawFruit(235, 95, 44, "#991b1b", "#ef4444");
-      ctx.fillStyle = "#15803d";
-      ctx.fillRect(170, 74, 10, 14);
+      drawFruit(105, 120, 52, "#b91c1c", "#ef4444");
+      drawFruit(195, 145, 56, "#dc2626", "#f87171");
+      drawFruit(265, 100, 48, "#991b1b", "#ef4444");
+      ctx.fillStyle = "#10b981";
+      ctx.fillRect(190, 82, 10, 14);
     } else {
-      drawFruit(100, 120, 46, "#86198f", "#c026d3");
-      drawFruit(185, 115, 50, "#701a75", "#a21caf");
-      drawFruit(245, 135, 40, "#581c87", "#9333ea");
+      drawFruit(110, 130, 50, "#86198f", "#c026d3");
+      drawFruit(200, 125, 54, "#701a75", "#a21caf");
+      drawFruit(270, 145, 44, "#581c87", "#9333ea");
     }
 
     const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
@@ -81,10 +82,11 @@ export function ListLotDialog({ open, onClose }: { open: boolean; onClose: () =>
   const queryClient = useQueryClient();
 
   const [crop, setCrop] = useState("");
-  const [qty, setQty] = useState("120");
+  const [qty, setQty] = useState("200");
   const [price, setPrice] = useState("");
   const [organic, setOrganic] = useState(false);
   const [note, setNote] = useState("");
+  const [presetActive, setPresetActive] = useState<"tomato" | "onion" | null>(null);
   const [photoDataUrl, setPhotoDataUrl] = useState("");
   const [grading, setGrading] = useState<CropGradingResult | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
@@ -94,8 +96,7 @@ export function ListLotDialog({ open, onClose }: { open: boolean; onClose: () =>
 
   if (!open) return null;
 
-  const field =
-    "mt-1.5 w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:ring-2 focus:ring-primary/30";
+  const stepTwo = Boolean(grading || doneMsg);
 
   async function runAiGrader(blob: Blob, dataUrl: string, hint: string) {
     setError("");
@@ -109,7 +110,7 @@ export function ListLotDialog({ open, onClose }: { open: boolean; onClose: () =>
       const res = await gradeCropPhoto(fd);
       const g = res.grading;
       setGrading(g);
-      if (!crop.trim()) setCrop(g.detected_crop);
+      if (!crop.trim() || hint) setCrop(g.detected_crop);
       setPrice(String(g.recommended_price_per_kg));
     } catch (err) {
       setError(err instanceof Error ? err.message : "AI grading failed");
@@ -121,6 +122,7 @@ export function ListLotDialog({ open, onClose }: { open: boolean; onClose: () =>
   async function handleFileChange(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
+    setPresetActive(null);
     try {
       const { dataUrl, blob } = await compressImageToDataUrl(file);
       await runAiGrader(blob, dataUrl, crop);
@@ -130,8 +132,10 @@ export function ListLotDialog({ open, onClose }: { open: boolean; onClose: () =>
   }
 
   async function handleSample(kind: "tomato" | "onion") {
+    setPresetActive(kind);
     const hint = kind === "tomato" ? "Vine Tomato" : "Red Onion";
     setCrop(hint);
+    setQty(kind === "tomato" ? "200" : "320");
     const { dataUrl, blob } = await generateSampleProduceBlob(kind);
     await runAiGrader(blob, dataUrl, hint);
   }
@@ -140,7 +144,7 @@ export function ListLotDialog({ open, onClose }: { open: boolean; onClose: () =>
     const numQty = Number(qty);
     const numPrice = Number(price);
     if (!crop.trim() || !Number.isFinite(numQty) || numQty <= 0 || !Number.isFinite(numPrice) || numPrice <= 0) {
-      setError("Enter a valid crop name, quantity (kg), and price (₹/kg).");
+      setError("Enter a valid crop name, quantity (kg), and farm-gate price (₹/kg).");
       return;
     }
     setError("");
@@ -156,7 +160,7 @@ export function ListLotDialog({ open, onClose }: { open: boolean; onClose: () =>
         mandi_benchmark_per_kg: grading?.mandi_benchmark_per_kg,
         quality_grade: grading?.quality_grade || "Grade A",
         shelf_life_days: grading?.estimated_shelf_life_days || 5,
-        ai_confidence: grading?.confidence || 0.85,
+        ai_confidence: grading?.confidence || 0.88,
         ai_grade_notes: grading?.ai_grade_notes || note || "Farmer verified harvest batch",
         analysis_mode: grading?.analysis_mode || "manual",
         photo_data_url: photoDataUrl,
@@ -164,7 +168,7 @@ export function ListLotDialog({ open, onClose }: { open: boolean; onClose: () =>
       });
       await queryClient.invalidateQueries({ queryKey: ["dashboard-data"] });
       setDoneMsg(
-        `Lot #${(res as { listing_id: number }).listing_id} published live to Market and assigned to a shared pickup corridor!`,
+        `Lot #${(res as { listing_id: number }).listing_id} published to Live Market and assigned to a pooled pickup corridor.`,
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to publish listing");
@@ -178,72 +182,125 @@ export function ListLotDialog({ open, onClose }: { open: boolean; onClose: () =>
     setError("");
     setGrading(null);
     setPhotoDataUrl("");
+    setPresetActive(null);
     onClose();
   }
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-end bg-foreground/35 p-4 backdrop-blur-sm sm:place-items-center">
-      <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-3xl border border-border bg-card p-6 shadow-2xl">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <h2 className="font-display text-2xl leading-tight">AI Crop Grading & Lot Listing</h2>
-            <p className="text-sm text-muted-foreground">
-              {farmer.name} · {farmer.village}
-            </p>
+    <div className="fixed inset-0 z-50 grid place-items-center bg-command-panel/45 p-4 backdrop-blur-sm">
+      <section
+        role="dialog"
+        aria-modal="true"
+        className="max-h-[92vh] w-full max-w-[840px] overflow-y-auto rounded-xl border border-outline-variant bg-surface-container p-6 shadow-2xl"
+      >
+        {/* Header + 2-Step Stepper */}
+        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-outline-variant pb-4">
+          <div className="flex items-center gap-3">
+            <div className="grid h-10 w-10 shrink-0 place-items-center rounded-DEFAULT bg-primary-container text-on-primary-container">
+              <ScanLine className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="font-title text-lg font-bold text-on-surface">
+                AI Vision Quality &amp; Price Grader
+              </h2>
+              <p className="font-label text-xs text-on-surface-variant">
+                {farmer.name} · {farmer.village} · Instant APMC arbitrage
+              </p>
+            </div>
           </div>
-          <button
-            onClick={resetAndClose}
-            aria-label="Close"
-            className="rounded-full p-1.5 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+
+          <div className="flex items-center gap-2">
+            <div className="hidden items-center gap-1 rounded-full border border-outline-variant bg-surface-container-low p-1 sm:inline-flex">
+              <span
+                className={
+                  "rounded-full px-3 py-1 font-label text-[11px] font-semibold " +
+                  (!stepTwo
+                    ? "bg-command-panel text-on-command-panel"
+                    : "text-on-surface-variant")
+                }
+              >
+                1. Snap &amp; Inspect
+              </span>
+              <ArrowRight className="h-3.5 w-3.5 text-on-surface-variant" />
+              <span
+                className={
+                  "rounded-full px-3 py-1 font-label text-[11px] font-semibold " +
+                  (stepTwo ? "bg-primary text-on-primary" : "text-on-surface-variant")
+                }
+              >
+                2. Verify &amp; Publish
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={resetAndClose}
+              aria-label="Close modal"
+              className="grid h-9 w-9 place-items-center rounded-full border border-outline-variant bg-surface-container-low text-on-surface-variant hover:text-on-surface"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </header>
 
         {doneMsg ? (
-          <div className="mt-6 rounded-2xl border border-primary/30 bg-accent p-5 text-foreground">
-            <p className="flex items-center gap-2 font-medium text-primary">
+          <div className="mt-6 rounded-lg border border-primary bg-command-panel p-6 text-on-command-panel">
+            <p className="flex items-center gap-2 font-title text-lg font-bold text-primary">
               <Check className="h-5 w-5" />
-              Published Live to Database
+              Published &amp; Assigned to Milk-Run
             </p>
-            <p className="mt-2 text-sm text-muted-foreground">{doneMsg}</p>
+            <p className="mt-2 text-sm text-on-command-surface/90">{doneMsg}</p>
             <button
+              type="button"
               onClick={resetAndClose}
-              className="mt-4 rounded-full bg-primary px-5 py-2 text-sm font-medium text-primary-foreground"
+              className="mt-5 rounded-full bg-primary px-6 py-2.5 font-label text-sm font-bold text-on-primary"
             >
               Done
             </button>
           </div>
         ) : (
-          <div className="mt-5 space-y-4">
-            {/* Step 1: AI Vision Crop Grader */}
-            <div className="rounded-2xl border border-dashed border-primary/40 bg-secondary/35 p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-sm font-medium text-foreground">
-                  <Sparkles className="h-4 w-4 text-primary" />
-                  Step 1 · AI Photo Quality & Shelf-Life Grader
-                </span>
-                <div className="flex flex-wrap gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => void handleSample("tomato")}
-                    className="rounded-full border border-border bg-card px-2.5 py-1 text-xs hover:bg-secondary"
-                  >
-                    Demo: Tomato photo
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleSample("onion")}
-                    className="rounded-full border border-border bg-card px-2.5 py-1 text-xs hover:bg-secondary"
-                  >
-                    Demo: Onion photo
-                  </button>
+          <div className="mt-5 grid grid-cols-1 gap-6 md:grid-cols-12">
+            {/* Left Column: Dark Scan Preview + Corner Scan Brackets + Demo Presets */}
+            <div className="flex flex-col justify-between gap-3 md:col-span-6">
+              <div className="relative rounded-lg border-2 border-dashed border-primary/60 bg-command-panel p-2">
+                <div className="relative overflow-hidden rounded-md">
+                  <img
+                    src={photoDataUrl || HERO_PREVIEW_IMAGE}
+                    alt="Produce scan preview"
+                    className="h-64 w-full object-cover"
+                  />
+                  {/* Corner Scan Brackets */}
+                  <span className="pointer-events-none absolute left-3 top-3 h-5 w-5 border-l-2 border-t-2 border-primary" />
+                  <span className="pointer-events-none absolute right-3 top-3 h-5 w-5 border-r-2 border-t-2 border-primary" />
+                  <span className="pointer-events-none absolute bottom-3 left-3 h-5 w-5 border-b-2 border-l-2 border-primary" />
+                  <span className="pointer-events-none absolute bottom-3 right-3 h-5 w-5 border-b-2 border-r-2 border-primary" />
+
+                  {/* Live HUD Overlay Tags */}
+                  <span className="absolute left-5 top-5 inline-flex items-center rounded-full bg-primary px-2.5 py-1 font-mono text-[11px] font-bold text-on-primary">
+                    {analyzing ? "Scanning..." : grading ? grading.quality_grade : "Ready to Scan"}
+                  </span>
+                  {grading && (
+                    <>
+                      <span className="absolute right-5 top-5 inline-flex items-center rounded-full bg-command-panel/90 px-2.5 py-1 font-mono text-[11px] text-on-command-panel backdrop-blur-sm tabular-nums">
+                        {Math.round(grading.confidence * 100)}% Conf.
+                      </span>
+                      <span className="absolute bottom-5 left-5 inline-flex items-center rounded-full bg-command-panel/90 px-2.5 py-1 font-mono text-[11px] text-primary-container backdrop-blur-sm">
+                        {grading.visual_defects}
+                      </span>
+                    </>
+                  )}
                 </div>
               </div>
 
-              <label className="mt-3 flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-border bg-card px-4 py-3 text-sm font-medium text-foreground transition-colors hover:bg-secondary">
-                <Camera className="h-4 w-4 text-primary" />
-                <span>{analyzing ? "Running AI visual inspection..." : "Upload or capture produce photo"}</span>
+              <label className="flex cursor-pointer items-center justify-center gap-2 rounded-DEFAULT border border-outline-variant bg-surface-container-low px-4 py-2.5 font-label text-xs font-semibold text-on-surface transition-colors hover:border-primary">
+                {analyzing ? (
+                  <Loader2 className="h-4 w-4 animate-spin text-primary" />
+                ) : (
+                  <Camera className="h-4 w-4 text-primary" />
+                )}
+                <span>
+                  {analyzing ? "Inspecting produce pixels..." : "Upload or Capture Produce Photo"}
+                </span>
                 <input
                   type="file"
                   accept="image/*"
@@ -253,112 +310,153 @@ export function ListLotDialog({ open, onClose }: { open: boolean; onClose: () =>
                 />
               </label>
 
-              {analyzing && (
-                <div className="mt-3 flex items-center gap-2 text-xs text-primary">
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  Inspecting ripeness, surface blemishes, shelf-life window & fair price...
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-label text-[11px] font-semibold text-on-surface-variant">
+                  Quick Demo Presets:
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void handleSample("tomato")}
+                    className={
+                      "rounded-full px-3.5 py-1.5 font-label text-[11px] font-semibold transition-colors " +
+                      (presetActive === "tomato"
+                        ? "bg-command-panel text-on-command-panel"
+                        : "border border-outline-variant bg-surface-container-low text-on-surface hover:border-primary")
+                    }
+                  >
+                    Test Tomato
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleSample("onion")}
+                    className={
+                      "rounded-full px-3.5 py-1.5 font-label text-[11px] font-semibold transition-colors " +
+                      (presetActive === "onion"
+                        ? "bg-command-panel text-on-command-panel"
+                        : "border border-outline-variant bg-surface-container-low text-on-surface hover:border-primary")
+                    }
+                  >
+                    Test Onion
+                  </button>
                 </div>
-              )}
+              </div>
+            </div>
 
-              {grading && (
-                <div className="mt-3 grid gap-3 rounded-xl border border-border bg-card p-3 sm:grid-cols-[92px_1fr]">
-                  {photoDataUrl && (
-                    <img
-                      src={photoDataUrl}
-                      alt="Analyzed crop"
-                      className="h-24 w-full rounded-lg object-cover sm:w-[92px]"
-                    />
-                  )}
-                  <div className="text-xs space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 font-semibold text-emerald-800">
-                        <ShieldCheck className="h-3.5 w-3.5" />
-                        {grading.quality_grade}
+            {/* Right Column: AI Diagnostics + Inputs + CTA */}
+            <div className="flex flex-col justify-between gap-3 md:col-span-6">
+              {grading ? (
+                <div className="flex flex-col gap-2.5 rounded-md border border-outline-variant bg-surface-container-low p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-primary px-3 py-1 font-mono text-xs font-bold text-on-primary">
+                      <ShieldCheck className="h-3.5 w-3.5" />
+                      {grading.quality_grade} · {Math.round(grading.confidence * 100)}% Conf.
+                    </span>
+                    <span className="inline-flex items-center rounded-full bg-secondary-container px-2.5 py-1 font-mono text-xs font-semibold text-on-secondary-container tabular-nums">
+                      {grading.estimated_shelf_life_days}d Shelf Life
+                    </span>
+                  </div>
+
+                  <div>
+                    <span className="font-label text-[11px] font-semibold text-on-surface-variant">
+                      Suggested Farm-Gate Price ({grading.analysis_mode})
+                    </span>
+                    <div className="mt-0.5 flex items-baseline gap-2">
+                      <span className="font-mono text-2xl font-bold text-emerald-deep tabular-nums">
+                        ₹{grading.recommended_price_per_kg}/kg
                       </span>
-                      <span className="font-medium text-foreground">
-                        Shelf life: {grading.estimated_shelf_life_days} days
-                      </span>
-                      <span className="rounded-full bg-secondary px-2 py-0.5 text-[10px] text-muted-foreground">
-                        {grading.analysis_mode}
+                      <span className="font-mono text-xs text-on-surface-variant line-through tabular-nums">
+                        vs ₹{grading.mandi_benchmark_per_kg} retail
                       </span>
                     </div>
-                    <p className="text-muted-foreground">{grading.ai_grade_notes}</p>
-                    <p className="font-medium text-primary">
-                      AI Routing: {grading.routing_recommendation}
-                    </p>
+                  </div>
+
+                  <p className="text-xs text-on-surface-variant">{grading.ai_grade_notes}</p>
+
+                  <div className="flex items-center gap-1.5 border-t border-outline-variant pt-2 text-xs font-medium text-on-surface">
+                    <Route className="h-4 w-4 shrink-0 text-emerald-deep" />
+                    <span>{grading.routing_recommendation}</span>
                   </div>
                 </div>
+              ) : (
+                <div className="rounded-md border border-outline-variant bg-surface-container-low p-4 text-xs text-on-surface-variant">
+                  Upload a produce photo or tap <strong>Test Tomato</strong> /{" "}
+                  <strong>Test Onion</strong> to run multimodal grading, shelf-life estimation, and
+                  suggested farm-gate pricing.
+                </div>
               )}
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <label className="col-span-2 flex flex-col gap-1 font-label text-[11px] font-semibold text-on-surface-variant">
+                  Crop / Produce
+                  <input
+                    value={crop}
+                    onChange={(e) => setCrop(e.target.value)}
+                    placeholder="e.g. Vine Tomato / Red Onion"
+                    className="rounded-DEFAULT border border-outline-variant bg-surface-container px-3 py-2 text-sm font-normal text-on-surface focus:border-primary focus:outline-none"
+                  />
+                </label>
+
+                <label className="flex flex-col gap-1 font-label text-[11px] font-semibold text-on-surface-variant">
+                  Quantity (kg)
+                  <input
+                    type="number"
+                    min={1}
+                    value={qty}
+                    onChange={(e) => setQty(e.target.value)}
+                    className="rounded-DEFAULT border border-outline-variant bg-surface-container px-3 py-2 font-mono text-sm text-on-surface tabular-nums focus:border-primary focus:outline-none"
+                  />
+                </label>
+
+                <label className="flex flex-col gap-1 font-label text-[11px] font-semibold text-on-surface-variant">
+                  Farm-Gate Price (₹/kg)
+                  <input
+                    type="number"
+                    min={1}
+                    step="0.5"
+                    value={price}
+                    onChange={(e) => setPrice(e.target.value)}
+                    placeholder="34"
+                    className="rounded-DEFAULT border border-outline-variant bg-surface-container px-3 py-2 font-mono text-sm text-on-surface tabular-nums focus:border-primary focus:outline-none"
+                  />
+                </label>
+
+                <label className="col-span-2 flex flex-col gap-1 font-label text-[11px] font-semibold text-on-surface-variant">
+                  Harvest Note (optional)
+                  <input
+                    value={note}
+                    onChange={(e) => setNote(e.target.value)}
+                    placeholder="Morning harvest, ventilated crates"
+                    className="rounded-DEFAULT border border-outline-variant bg-surface-container px-3 py-2 text-sm font-normal text-on-surface focus:border-primary focus:outline-none"
+                  />
+                </label>
+
+                <label className="col-span-2 flex items-center gap-2 text-xs text-on-surface-variant">
+                  <input
+                    type="checkbox"
+                    checked={organic}
+                    onChange={(e) => setOrganic(e.target.checked)}
+                    className="h-4 w-4 accent-primary"
+                  />
+                  Chemical-free / Organic cultivation
+                </label>
+              </div>
+
+              {error && <p className="text-xs font-semibold text-red-600">{error}</p>}
+
+              <button
+                type="button"
+                onClick={() => void handlePublish()}
+                disabled={submitting || analyzing}
+                className="flex w-full items-center justify-center gap-2 rounded-full bg-primary px-6 py-3 font-label text-sm font-bold text-on-primary transition-opacity hover:opacity-90 disabled:opacity-60"
+              >
+                {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
+                {submitting ? "Publishing & Assigning Route..." : "Publish & Assign to Milk-Run"}
+              </button>
             </div>
-
-            {/* Step 2: Lot Details */}
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="text-sm sm:col-span-2">
-                Crop / Produce
-                <input
-                  className={field}
-                  value={crop}
-                  onChange={(e) => setCrop(e.target.value)}
-                  placeholder="e.g. Red Onion / Vine Tomato"
-                />
-              </label>
-              <label className="text-sm">
-                Quantity (kg)
-                <input
-                  type="number"
-                  min={1}
-                  className={field}
-                  value={qty}
-                  onChange={(e) => setQty(e.target.value)}
-                  placeholder="120"
-                />
-              </label>
-              <label className="text-sm">
-                Farm-Gate Price (₹ / kg)
-                <input
-                  type="number"
-                  min={1}
-                  step="0.5"
-                  className={field}
-                  value={price}
-                  onChange={(e) => setPrice(e.target.value)}
-                  placeholder="28"
-                />
-              </label>
-              <label className="text-sm sm:col-span-2">
-                Harvest Note (optional)
-                <input
-                  className={field}
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  placeholder="e.g. Morning harvest, packed in ventilated crates"
-                />
-              </label>
-              <label className="flex items-center gap-2 text-sm text-muted-foreground sm:col-span-2">
-                <input
-                  type="checkbox"
-                  checked={organic}
-                  onChange={(e) => setOrganic(e.target.checked)}
-                  className="h-4 w-4 accent-primary"
-                />
-                Chemical-free / Organic cultivation
-              </label>
-            </div>
-
-            {error && <p className="text-xs font-medium text-red-600">{error}</p>}
-
-            <button
-              type="button"
-              onClick={() => void handlePublish()}
-              disabled={submitting || analyzing}
-              className="flex w-full items-center justify-center gap-2 rounded-full bg-primary px-5 py-3 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-60"
-            >
-              {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
-              {submitting ? "Publishing & Assigning Route..." : "Publish AI-Verified Lot to Market"}
-            </button>
           </div>
         )}
-      </div>
+      </section>
     </div>
   );
 }

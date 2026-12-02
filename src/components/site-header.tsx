@@ -1,83 +1,188 @@
-import { Link } from "@tanstack/react-router";
-import { Leaf, Settings, ShoppingBasket, Sprout } from "lucide-react";
-import { LanguageSwitcher } from "@/components/language-switcher";
-import { useRole } from "@/lib/role-context";
+import { Link, useRouterState } from "@tanstack/react-router";
+import { Settings, ShoppingBasket } from "lucide-react";
 import { useCart } from "@/lib/cart-context";
+import { useLanguage } from "@/lib/language-context";
+import type { LangCode } from "@/lib/languages";
 
-const links = [
-  { to: "/", label: "Home" },
-  { to: "/market", label: "Market" },
-  { to: "/farmer", label: "Farmer Desk" },
-] as const;
+const LANG_PILLS: Array<{ code: LangCode; short: string }> = [
+  { code: "en", short: "EN" },
+  { code: "hi", short: "हिं" },
+  { code: "mr", short: "मरा" },
+  { code: "gu", short: "गु" },
+];
 
 export function SiteHeader() {
-  const { role } = useRole();
-  const { totalItems, setDrawerOpen } = useCart();
+  const { totalItems, setDrawerOpen, setGraderOpen } = useCart();
+  const { lang, setLang } = useLanguage();
+  const pathname = useRouterState({
+    select: (s: { location: { pathname: string } }) => s.location.pathname,
+  });
 
   return (
-    <header className="sticky top-0 z-40 border-b border-border/70 bg-background/85 backdrop-blur-md">
-      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-5 py-3.5">
-        <Link to="/" className="flex min-w-0 items-center gap-2.5">
-          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground">
-            <Leaf className="h-4.5 w-4.5" />
+    <header className="sticky top-0 z-40 px-4 pt-3 lg:px-8">
+      <div className="mx-auto flex max-w-[1344px] flex-wrap items-center justify-between gap-3 rounded-full border border-outline-variant bg-surface-container/85 px-4 py-2 backdrop-blur-md card-ambient">
+        {/* Left: Geometric KrishiSync Mark + Brand + Pill */}
+        <Link
+          to="/"
+          className="flex shrink-0 items-center gap-2 rounded-full pr-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+        >
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-DEFAULT bg-command-panel">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path
+                d="M5 17C5 10.9249 9.92487 6 16 6H19V9C19 15.0751 14.0751 20 8 20H5V17Z"
+                stroke="#10B981"
+                strokeWidth="2.2"
+                strokeLinejoin="round"
+              />
+              <path d="M5 19L15 9" stroke="#FFFFFF" strokeWidth="2" strokeLinecap="round" />
+              <circle cx="16.5" cy="7.5" r="1.75" fill="#F59E0B" />
+            </svg>
+          </div>
+          <span className="font-title text-[18px] font-bold tracking-tight text-on-surface">
+            KrishiSync
           </span>
-          <span className="truncate font-display text-xl tracking-tight">KrishiSync</span>
+          <span className="hidden items-center rounded-full bg-primary-container px-2.5 py-0.5 font-label text-[11px] font-semibold text-on-primary-container sm:inline-flex">
+            AI Supply Chain
+          </span>
         </Link>
 
-        <nav className="flex flex-wrap items-center gap-1 sm:gap-2">
-          {links.map((l) => (
-            <Link
-              key={l.to}
-              to={l.to}
-              activeOptions={{ exact: l.to === "/" }}
-              className="rounded-full px-3 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
-              activeProps={{ className: "bg-secondary text-foreground font-medium" }}
-            >
-              {l.label}
-            </Link>
-          ))}
+        {/* Center: Segmented Pill Navigation */}
+        <nav
+          aria-label="Primary navigation"
+          className="hidden items-center rounded-full border border-outline-variant bg-surface-container-low p-1 lg:flex"
+        >
+          <Link
+            to="/"
+            className={
+              "rounded-full px-4 py-1.5 font-label text-xs font-semibold transition-colors " +
+              (pathname === "/"
+                ? "bg-surface-container text-on-surface shadow-sm"
+                : "text-on-surface-variant hover:text-on-surface")
+            }
+          >
+            Overview
+          </Link>
+          <Link
+            to="/market"
+            search={{ q: "" }}
+            className={
+              "rounded-full px-4 py-1.5 font-label text-xs font-semibold transition-colors " +
+              (pathname === "/market"
+                ? "bg-surface-container text-on-surface shadow-sm"
+                : "text-on-surface-variant hover:text-on-surface")
+            }
+          >
+            Live Market
+          </Link>
+          <Link
+            to="/farmer"
+            search={{}}
+            className={
+              "rounded-full px-4 py-1.5 font-label text-xs font-semibold transition-colors " +
+              (pathname === "/farmer"
+                ? "bg-surface-container text-on-surface shadow-sm"
+                : "text-on-surface-variant hover:text-on-surface")
+            }
+          >
+            Farmer Cockpit
+          </Link>
+          <Link
+            to="/farmer"
+            search={{}}
+            hash="logistics-corridors"
+            className="rounded-full px-4 py-1.5 font-label text-xs font-semibold text-on-surface-variant transition-colors hover:text-on-surface"
+          >
+            Logistics Map
+          </Link>
+        </nav>
 
-          <LanguageSwitcher className="ml-1" />
+        {/* Right: Language Pills + List Harvest + Basket */}
+        <div className="flex shrink-0 items-center gap-2">
+          <div
+            role="group"
+            aria-label="Language selector"
+            className="hidden items-center rounded-full border border-outline-variant bg-surface-container-low p-1 md:flex"
+          >
+            {LANG_PILLS.map((p) => (
+              <button
+                key={p.code}
+                type="button"
+                onClick={() => setLang(p.code)}
+                className={
+                  "rounded-full px-2.5 py-1 font-label text-[11px] font-semibold transition-colors " +
+                  (lang === p.code
+                    ? "bg-surface-container text-on-surface shadow-sm"
+                    : "text-on-surface-variant hover:text-on-surface")
+                }
+              >
+                {p.short}
+              </button>
+            ))}
+          </div>
 
           <Link
             to="/settings"
             aria-label="Settings"
-            className="rounded-full p-2 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
-            activeProps={{ className: "bg-secondary text-foreground" }}
+            className="grid h-9 w-9 place-items-center rounded-full border border-outline-variant bg-surface-container-low text-on-surface-variant transition-colors hover:border-primary hover:text-on-surface"
           >
             <Settings className="h-4 w-4" />
           </Link>
 
           <button
-            onClick={() => setDrawerOpen(true)}
-            className="ml-1 inline-flex items-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+            type="button"
+            onClick={() => setGraderOpen(true)}
+            className="hidden items-center justify-center rounded-full bg-command-panel px-4 py-2 font-label text-xs font-semibold text-on-command-panel transition-colors hover:bg-command-surface sm:inline-flex"
           >
-            <ShoppingBasket className="h-4 w-4" />
-            <span>Basket{totalItems > 0 ? ` (${totalItems})` : ""}</span>
+            List Harvest
           </button>
 
-          {role === "farmer" && (
-            <Link
-              to="/farmer"
-              search={{ action: "list" }}
-              className="hidden items-center gap-1.5 rounded-full border border-primary/40 bg-card px-3.5 py-2 text-sm font-medium text-primary transition-colors hover:bg-secondary sm:inline-flex"
-            >
-              <Sprout className="h-4 w-4" />
-              Sell Lot
-            </Link>
-          )}
-        </nav>
+          <button
+            type="button"
+            onClick={() => setDrawerOpen(true)}
+            className="inline-flex items-center justify-center gap-1.5 rounded-full bg-primary px-4 py-2 font-label text-xs font-semibold text-on-primary transition-opacity hover:opacity-90"
+          >
+            <ShoppingBasket className="h-4 w-4" />
+            <span className="font-mono tabular-nums">Basket · {totalItems}</span>
+          </button>
+        </div>
       </div>
+
+      {/* Mobile Compact Navigation Pills */}
+      <nav className="mx-auto mt-2 flex max-w-[1344px] items-center justify-center gap-1.5 overflow-x-auto lg:hidden">
+        {[
+          { to: "/" as const, label: "Overview" },
+          { to: "/market" as const, label: "Market" },
+          { to: "/farmer" as const, label: "Farmer Cockpit" },
+          { to: "/settings" as const, label: "Settings" },
+        ].map((item) => (
+          <Link
+            key={item.to}
+            to={item.to}
+            className={
+              "shrink-0 rounded-full border px-3 py-1 text-xs font-semibold " +
+              (pathname === item.to
+                ? "border-primary bg-command-panel text-on-command-panel"
+                : "border-outline-variant bg-surface-container text-on-surface-variant")
+            }
+          >
+            {item.label}
+          </Link>
+        ))}
+      </nav>
     </header>
   );
 }
 
 export function SiteFooter() {
   return (
-    <footer className="border-t border-border/70 py-10">
-      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 text-sm text-muted-foreground">
-        <p>KrishiSync 2.0 — AI Crop Grading, Live Mandi Arbitrage & Shared Farm Logistics.</p>
-        <p>Farmers pay ₹0 · Transparent 5% buyer orchestration fee.</p>
+    <footer className="mt-8 border-t border-outline-variant bg-surface-container/60 py-8">
+      <div className="mx-auto flex max-w-[1344px] flex-wrap items-center justify-between gap-4 px-4 text-xs text-on-surface-variant lg:px-8">
+        <p className="font-medium text-on-surface">
+          KrishiSync — Multimodal Crop Grading, Live Mandi Arbitrage &amp; Milk-Run Route Pooling.
+        </p>
+        <p className="font-mono tabular-nums">
+          Farmers pay ₹0 · Buyers pay transparent 5% pooled-logistics &amp; platform fee.
+        </p>
       </div>
     </footer>
   );

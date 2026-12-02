@@ -1,6 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { Loader2, Mic, Send, Square, Volume2, X } from "lucide-react";
+import { Loader2, Mic, Play, Send, Square, Volume2, X } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
 import { useLanguage } from "@/lib/language-context";
 import { languageByCode, languages, t } from "@/lib/languages";
@@ -25,8 +25,8 @@ type VoiceApiResponse = {
 
 const QUICK_PROMPTS = [
   "मुझे 150 किलो टमाटर 32 रुपये किलो में बेचना है",
+  "200 kg कांदा भाव तपासा",
   "Show fresh Nashik onions to buy",
-  "Check mandi profit for 300 kg Tomato",
 ];
 
 function speakBrowserFallback(text: string, langCode: string) {
@@ -35,7 +35,13 @@ function speakBrowserFallback(text: string, langCode: string) {
     window.speechSynthesis.cancel();
     const utter = new SpeechSynthesisUtterance(text);
     utter.lang =
-      langCode === "hi" ? "hi-IN" : langCode === "mr" ? "mr-IN" : langCode === "gu" ? "gu-IN" : "en-IN";
+      langCode === "hi"
+        ? "hi-IN"
+        : langCode === "mr"
+          ? "mr-IN"
+          : langCode === "gu"
+            ? "gu-IN"
+            : "en-IN";
     window.speechSynthesis.speak(utter);
   } catch {
     /* ignore speech synthesis failures */
@@ -102,7 +108,11 @@ export function VoiceAssistant() {
       if (action?.type === "search") {
         setRole("customer");
         void navigate({ to: "/market", search: { q: action.query ?? "", intent: "buy" } });
-      } else if (action?.type === "sell" || action?.type === "arbitrage" || action?.type === "weather") {
+      } else if (
+        action?.type === "sell" ||
+        action?.type === "arbitrage" ||
+        action?.type === "weather"
+      ) {
         setRole("farmer");
         void navigate({ to: "/farmer", search: {} });
       }
@@ -217,63 +227,82 @@ export function VoiceAssistant() {
   return (
     <>
       {open && (
-        <div className="fixed bottom-24 right-4 z-50 w-[min(24rem,calc(100vw-2rem))] rounded-3xl border border-border bg-card p-5 shadow-2xl">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <p className="font-display text-lg leading-tight">{t(lang, "title")}</p>
-              <p className="text-xs text-muted-foreground">{t(lang, "hint")}</p>
+        <aside
+          aria-label="Bharat Voice Co-Pilot"
+          className="copilot-glow fixed bottom-24 right-4 z-50 flex w-[min(24rem,calc(100vw-2rem))] flex-col gap-3 rounded-xl border border-primary/40 bg-command-panel p-4 text-on-command-panel"
+        >
+          {/* Header + Waveform */}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="ks-pulse-dot h-2.5 w-2.5 rounded-full bg-primary" />
+              <h2 className="font-title text-sm font-bold text-on-command-panel">
+                Bharat Voice Co-Pilot
+              </h2>
             </div>
-            <button
-              onClick={() => setOpen(false)}
-              aria-label="Close voice assistant"
-              className="rounded-full p-1.5 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
-            >
-              <X className="h-4 w-4" />
-            </button>
+            <div className="flex items-center gap-2">
+              <div className="flex h-4 items-center gap-0.5" aria-hidden="true">
+                <span className="h-2 w-0.5 rounded-full bg-primary" />
+                <span className="h-3.5 w-0.5 rounded-full bg-primary" />
+                <span className="h-4 w-0.5 rounded-full bg-primary" />
+                <span className="h-2.5 w-0.5 rounded-full bg-primary" />
+                <span className="h-3.5 w-0.5 rounded-full bg-primary" />
+              </div>
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                aria-label="Close voice assistant"
+                className="rounded-full p-1 text-on-command-surface/70 hover:bg-command-surface hover:text-on-command-panel"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
           </div>
 
-          <div className="mt-3 grid grid-cols-2 gap-2 items-center">
-            <select
-              id="assistant-lang"
-              value={lang}
-              onChange={(e) => setLang(e.target.value as typeof lang)}
-              className="w-full rounded-xl border border-border bg-background px-2.5 py-1.5 text-xs text-foreground"
-            >
-              {languages.map((l) => (
-                <option key={l.code} value={l.code}>
-                  {l.native} · {l.label}
-                </option>
-              ))}
-            </select>
-            <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-              <input
-                type="checkbox"
-                checked={auto}
-                onChange={(e) => setAuto(e.target.checked)}
-                className="h-3.5 w-3.5 accent-primary"
-              />
-              {t(lang, "autoDetect")}
-            </label>
+          {/* 4-Language Pill Grid */}
+          <div className="grid grid-cols-4 gap-1 rounded-full border border-on-command-surface/15 bg-command-surface p-1">
+            {languages.map((l) => (
+              <button
+                key={l.code}
+                type="button"
+                onClick={() => setLang(l.code)}
+                className={
+                  "rounded-full px-2 py-1 text-center font-label text-[11px] font-semibold transition-colors " +
+                  (lang === l.code
+                    ? "bg-primary text-on-primary"
+                    : "text-on-command-surface/75 hover:text-on-command-panel")
+                }
+              >
+                {l.code === "en" ? "EN" : l.native}
+              </button>
+            ))}
           </div>
 
-          <div className="mt-3 flex items-center gap-2">
+          <label className="flex items-center gap-2 text-[11px] text-on-command-surface/75">
+            <input
+              type="checkbox"
+              checked={auto}
+              onChange={(e) => setAuto(e.target.checked)}
+              className="h-3.5 w-3.5 accent-primary"
+            />
+            {t(lang, "autoDetect")}
+          </label>
+
+          {/* Glowing Mic Button + Inline Command Input */}
+          <div className="flex items-center gap-2">
             <button
+              type="button"
               onClick={() => (status === "recording" ? void stop() : void start())}
               disabled={status === "thinking"}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-primary px-3.5 py-2 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-60"
+              aria-label="Speak command"
+              className="mic-glow grid h-11 w-11 shrink-0 place-items-center rounded-full bg-primary text-on-primary transition-opacity hover:opacity-95 disabled:opacity-60"
             >
               {status === "thinking" ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <Loader2 className="h-5 w-5 animate-spin" />
               ) : status === "recording" ? (
-                <Square className="h-3.5 w-3.5" />
+                <Square className="h-4 w-4" />
               ) : (
-                <Mic className="h-3.5 w-3.5" />
+                <Mic className="h-5 w-5" />
               )}
-              {status === "thinking"
-                ? "..."
-                : status === "recording"
-                  ? t(lang, "tapToStop")
-                  : t(lang, "tapToSpeak")}
             </button>
 
             <form
@@ -281,32 +310,38 @@ export function VoiceAssistant() {
                 e.preventDefault();
                 void runTextCommand(textCmd);
               }}
-              className="flex min-w-0 flex-1 items-center gap-1"
+              className="flex min-w-0 flex-1 items-center gap-1.5"
             >
               <input
                 value={textCmd}
                 onChange={(e) => setTextCmd(e.target.value)}
-                placeholder="Or type command..."
-                className="min-w-0 flex-1 rounded-full border border-border bg-background px-3 py-1.5 text-xs outline-none focus:ring-2 focus:ring-primary/30"
+                placeholder="बोलें या लिखें... (Speak or type)"
+                className="min-w-0 flex-1 rounded-full border border-on-command-surface/20 bg-command-surface px-3.5 py-2 text-xs text-on-command-panel placeholder:text-on-command-surface/50 focus:border-primary focus:outline-none"
               />
               <button
                 type="submit"
                 disabled={status === "thinking" || !textCmd.trim()}
                 aria-label="Send command"
-                className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-secondary text-secondary-foreground hover:bg-secondary/80 disabled:opacity-50"
+                className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-command-surface text-primary hover:bg-primary hover:text-on-primary disabled:opacity-50"
               >
                 <Send className="h-3.5 w-3.5" />
               </button>
             </form>
           </div>
 
-          <div className="mt-2.5 flex flex-wrap gap-1.5">
-            {QUICK_PROMPTS.map((qp) => (
+          {/* 3 Quick Multilingual Chips */}
+          <div className="flex flex-wrap gap-1.5">
+            {QUICK_PROMPTS.map((qp, idx) => (
               <button
                 key={qp}
                 type="button"
                 onClick={() => void runTextCommand(qp)}
-                className="rounded-full border border-border bg-background px-2.5 py-1 text-[10px] text-muted-foreground hover:border-primary/40 hover:text-foreground"
+                className={
+                  "rounded-full border px-2.5 py-1 font-label text-[10px] font-medium transition-colors " +
+                  (idx === 0
+                    ? "border-primary/40 bg-command-surface text-primary-container hover:border-primary"
+                    : "border-on-command-surface/20 bg-command-surface text-on-command-surface/85 hover:border-primary")
+                }
               >
                 {qp}
               </button>
@@ -314,84 +349,96 @@ export function VoiceAssistant() {
           </div>
 
           {status === "recording" && (
-            <p className="mt-2.5 flex items-center gap-1.5 text-xs text-red-600">
-              <span className="h-2 w-2 animate-pulse rounded-full bg-red-600" />
+            <p className="flex items-center gap-1.5 font-mono text-xs text-primary">
+              <span className="h-2 w-2 animate-pulse rounded-full bg-primary" />
               {t(lang, "listening")}
             </p>
           )}
 
-          {error && <p className="mt-2.5 text-xs font-medium text-red-600">{error}</p>}
+          {error && <p className="text-xs font-medium text-red-400">{error}</p>}
 
           {transcript && (
-            <div className="mt-3 rounded-xl bg-secondary/60 p-2.5">
-              <p className="text-[10px] uppercase tracking-wide text-muted-foreground">
+            <div className="rounded-DEFAULT border border-on-command-surface/15 bg-command-surface/70 px-3 py-2">
+              <span className="font-mono text-[10px] uppercase text-on-command-surface/60">
                 {t(lang, "you")}
-              </p>
-              <p className="mt-0.5 text-xs text-foreground">{transcript}</p>
+              </span>
+              <p className="text-xs text-on-command-panel">{transcript}</p>
             </div>
           )}
 
           {reply && (
-            <div className="mt-2.5 rounded-xl border border-border bg-background p-2.5">
-              <div className="flex items-start justify-between gap-2">
-                <p className="text-xs leading-relaxed text-foreground">{reply}</p>
+            <div className="flex flex-col gap-2 rounded-md border border-on-command-surface/15 bg-command-surface p-3">
+              <div className="flex items-start gap-2">
+                <Volume2 className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                <p className="flex-1 text-xs leading-relaxed text-on-command-panel">{reply}</p>
+              </div>
+
+              {/* Audio Playback Waveform */}
+              <div className="flex items-center gap-2 rounded-DEFAULT bg-command-panel/70 px-2.5 py-1.5">
                 <button
                   type="button"
                   onClick={() => {
                     if (audioSrc) void new Audio(audioSrc).play();
                     else speakBrowserFallback(reply, lang);
                   }}
-                  aria-label="Replay voice reply"
-                  className="shrink-0 rounded-full p-1 text-primary hover:bg-secondary"
+                  aria-label="Replay reply"
+                  className="text-primary hover:opacity-80"
                 >
-                  <Volume2 className="h-3.5 w-3.5" />
+                  <Play className="h-3.5 w-3.5" />
                 </button>
+                <div className="flex flex-1 items-center gap-1" aria-hidden="true">
+                  <span className="h-1 flex-1 rounded-full bg-primary" />
+                  <span className="h-2 flex-1 rounded-full bg-primary" />
+                  <span className="h-3 flex-1 rounded-full bg-primary" />
+                  <span className="h-1.5 flex-1 rounded-full bg-primary" />
+                  <span className="h-2.5 flex-1 rounded-full bg-primary" />
+                  <span className="h-1 flex-1 rounded-full bg-on-command-surface/30" />
+                </div>
+                <span className="font-mono text-[10px] text-on-command-surface/70">
+                  {engineTag || "AI"}
+                </span>
               </div>
-              {engineTag && (
-                <p className="mt-1 text-[10px] text-muted-foreground">Engine: {engineTag}</p>
-              )}
             </div>
           )}
 
           {matches.length > 0 && (
-            <ul className="mt-2.5 max-h-48 space-y-2 overflow-y-auto">
+            <ul className="max-h-40 space-y-1.5 overflow-y-auto">
               {matches.map((m) => (
                 <li
                   key={m.id}
-                  className="flex items-center gap-2.5 rounded-xl border border-border bg-background p-2"
+                  className="flex items-center justify-between gap-2 rounded-DEFAULT border border-primary/35 bg-command-panel p-2"
                 >
-                  <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-accent text-base">
-                    {m.emoji}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-xs font-medium">
+                  <div className="min-w-0">
+                    <p className="truncate font-label text-xs font-semibold text-on-command-panel">
                       {m.crop_name} · {m.quality_grade}
-                    </span>
-                    <span className="block text-[11px] text-muted-foreground">
-                      ₹{m.price_per_kg}/{m.unit} · {m.farmer_name}, {m.village}
-                    </span>
-                  </span>
+                    </p>
+                    <p className="font-mono text-[11px] text-primary tabular-nums">
+                      ₹{m.price_per_kg}/{m.unit} · {m.village}
+                    </p>
+                  </div>
                   <button
+                    type="button"
                     onClick={() => {
                       addItem(m, Math.min(5, m.quantity_kg));
                       setOpen(false);
                       setDrawerOpen(true);
                     }}
-                    className="shrink-0 rounded-full bg-primary px-3 py-1 text-xs font-medium text-primary-foreground"
+                    className="shrink-0 rounded-full bg-primary px-3 py-1 font-label text-[11px] font-bold text-on-primary"
                   >
-                    Add
+                    + Add
                   </button>
                 </li>
               ))}
             </ul>
           )}
-        </div>
+        </aside>
       )}
 
       <button
+        type="button"
         onClick={() => setOpen((o) => !o)}
         aria-label={t(lang, "title")}
-        className="fixed bottom-5 right-4 z-50 grid h-14 w-14 place-items-center rounded-full bg-primary text-primary-foreground shadow-lg transition-transform hover:scale-105"
+        className="mic-glow fixed bottom-5 right-4 z-50 grid h-14 w-14 place-items-center rounded-full bg-command-panel text-primary shadow-xl transition-transform hover:scale-105"
       >
         <Mic className="h-6 w-6" />
       </button>

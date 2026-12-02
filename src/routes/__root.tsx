@@ -13,9 +13,10 @@ import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { LanguageProvider } from "../lib/language-context";
 import { RoleProvider } from "../lib/role-context";
-import { CartProvider } from "../lib/cart-context";
+import { CartProvider, useCart } from "../lib/cart-context";
 import { VoiceAssistant } from "../components/voice-assistant";
 import { BasketDrawer } from "../components/basket-drawer";
+import { ListLotDialog } from "../components/list-lot-dialog";
 
 function NotFoundComponent() {
   return (
@@ -109,7 +110,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
       {
         rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500;600;700&family=DM+Sans:wght@400;500;600&display=swap",
+        href: "https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap",
       },
     ],
   }),
@@ -134,6 +135,17 @@ function RootShell({ children }: { children: ReactNode }) {
   );
 }
 
+function GlobalOverlays() {
+  const { graderOpen, setGraderOpen } = useCart();
+  return (
+    <>
+      <BasketDrawer />
+      <ListLotDialog open={graderOpen} onClose={() => setGraderOpen(false)} />
+      <VoiceAssistant />
+    </>
+  );
+}
+
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
 
@@ -143,8 +155,7 @@ function RootComponent() {
         <RoleProvider>
           <CartProvider>
             <Outlet />
-            <BasketDrawer />
-            <VoiceAssistant />
+            <GlobalOverlays />
           </CartProvider>
         </RoleProvider>
       </LanguageProvider>
