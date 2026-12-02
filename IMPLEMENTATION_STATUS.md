@@ -1,0 +1,21 @@
+# Transformation status
+
+## M0 source audit
+
+Baseline 0359e15, clean master tracking origin/master. The README identifies the supplied Vercel site. Deployment commit correspondence remains unverified. Vercel builds Vite assets and delegates /api to Python. React mounts TanStack routes for home, market, farmer and settings. Retain the farm photography, language context and route shell.
+
+The active API defines SQLAlchemy models independently of database.py. Startup creates tables and seeds a mock seller, produce and fixed mandi prices. Unix deployments use a SQLite file under /tmp. Instances cannot share durable inventory. The voice client uses a fixed farmer ID. Phone lookup discloses profile fields without proof of possession. Client-supplied identity does not enforce tenant boundaries. Checkout reads a quantity and then writes its calculated balance, allowing lost updates. Prices and quantities use floating point. Exceptions can expose internal error text. No test suite or migration directory appears in the baseline. These findings come from static inspection.
+
+## Delivery order and verification gates
+
+1. M1 replace legacy authentication and database initialization. Verify cross-user denial, migrations and restart persistence.
+2. M2 persist farms, plots, cycles, observations and expenses. Verify ownership on every query.
+3. M3 version observed state and store independent what-if scenarios. Validate ranges, units and rounding.
+4. M4 publish consented forecasts and compare procurement requirements. Verify two-party agreement transitions.
+5. M5 reserve measured stock transactionally and issue sandbox orders. Exercise retries and simultaneous buyers.
+6. M6 append custody events with a public projection and audit privileged actions.
+7. M7 integrate timestamped providers and account-scoped offline drafts. Verify outage, logout and reconnect behavior.
+8. M8 exercise browser journeys, dependency scans and PostgreSQL contention in CI.
+9. M9 rehearse the demonstration and backup restore. A pilot requires observed end-to-end success.
+
+Production and pilot release are blocked by the legacy trust model and ephemeral storage. No deployments or live transactions verified.
