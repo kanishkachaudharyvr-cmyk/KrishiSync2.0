@@ -1,0 +1,14 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: krishisync
+      POSTGRES_PASSWORD: local-development-only
+      POSTGRES_DB: krishisync
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - farm-data:/var/lib/postgresql/data
+      - ./migrations:/docker-entrypoint-initdb.d:ro
+volumes:
+  farm-data:

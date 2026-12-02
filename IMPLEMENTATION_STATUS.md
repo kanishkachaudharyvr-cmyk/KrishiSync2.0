@@ -19,3 +19,5 @@ The active API defines SQLAlchemy models independently of database.py. Startup c
 9. M9 rehearse the demonstration and backup restore. A pilot requires observed end-to-end success.
 
 Production and pilot release are blocked by the legacy trust model and ephemeral storage. No deployments or live transactions verified.
+
+M1/M2 partial implementation in service/main.py and migrations/. Python syntax compilation passed. The new service is independent of the legacy application. Browser journeys, authentication with a real issuer and database behavior remain unverified.
