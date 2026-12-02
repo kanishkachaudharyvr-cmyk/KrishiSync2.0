@@ -7,6 +7,8 @@ import { SiteHeader, SiteFooter } from "@/components/site-header";
 import { ProduceCard } from "@/components/produce-card";
 import { fetchDashboard } from "@/lib/api";
 import { useRole } from "@/lib/role-context";
+import { useLanguage } from "@/lib/language-context";
+import { ui } from "@/lib/languages";
 
 const categories = ["All", "Vegetables", "Fruits", "Grains", "Dairy"] as const;
 const grades = ["All", "Grade A", "Grade B", "Grade C"] as const;
@@ -24,6 +26,7 @@ export const Route = createRoute({
 function Market() {
   const { q: initialQ, intent } = Route.useSearch();
   const { farmer, customer } = useRole();
+  const { lang } = useLanguage();
   const [cat, setCat] = useState<(typeof categories)[number]>("All");
   const [grade, setGrade] = useState<(typeof grades)[number]>("All");
   const [segment, setSegment] = useState<"all" | "horeca" | "organic">(
@@ -68,7 +71,7 @@ function Market() {
         <section className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-3">
             <h1 className="font-headline text-3xl font-bold tracking-tight text-on-surface">
-              Live Harvest Market
+              {ui(lang, "marketTitle")}
             </h1>
             <span className="inline-flex items-center gap-2 rounded-full border border-outline-variant bg-surface-container px-3 py-1 font-mono text-xs text-on-surface-variant">
               <span className="ks-pulse-dot h-2 w-2 rounded-full bg-primary" />

@@ -1,13 +1,1 @@
-:root { color: #19392a; background: #f7f7ef; font: 16px/1.55 system-ui, sans-serif; }
-* { box-sizing: border-box; }
-body { margin: 0; border-top: .5rem solid #35674b; }
-main { background: #fffef9; border: 1px solid #cdd8c9; border-radius: 1rem; }
-h1, h2 { font-family: Georgia, serif; font-weight: 500; }
-h1 { margin: 0; font-size: clamp(2.2rem, 7vw, 4rem); }
-form, section { display: grid; gap: .75rem; }
-label { display: grid; gap: .2rem; font-weight: 600; }
-input, select, button { padding: .7rem; font: inherit; border-radius: .4rem; border: 1px solid #748776; }
-button { background: #205b3a; color: white; cursor: pointer; }
-button:disabled { opacity: .65; }
-:focus-visible { outline: 3px solid #925305; outline-offset: 2px; }
-p[role=status] { overflow-wrap: anywhere; }
+/* Left intentionally empty; full design tokens and Tailwind layers live in src/styles.css */

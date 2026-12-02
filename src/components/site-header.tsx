@@ -2,7 +2,7 @@ import { Link, useRouterState } from "@tanstack/react-router";
 import { Settings, ShoppingBasket } from "lucide-react";
 import { useCart } from "@/lib/cart-context";
 import { useLanguage } from "@/lib/language-context";
-import type { LangCode } from "@/lib/languages";
+import { ui, type LangCode } from "@/lib/languages";
 
 const LANG_PILLS: Array<{ code: LangCode; short: string }> = [
   { code: "en", short: "EN" },
@@ -18,9 +18,15 @@ export function SiteHeader() {
     select: (s: { location: { pathname: string } }) => s.location.pathname,
   });
 
+  function scrollToLogistics() {
+    window.setTimeout(() => {
+      document.getElementById("logistics-corridors")?.scrollIntoView({ behavior: "smooth" });
+    }, 120);
+  }
+
   return (
     <header className="sticky top-0 z-40 px-4 pt-3 lg:px-8">
-      <div className="mx-auto flex max-w-[1344px] flex-wrap items-center justify-between gap-3 rounded-full border border-outline-variant bg-surface-container/85 px-4 py-2 backdrop-blur-md card-ambient">
+      <div className="mx-auto flex max-w-[1344px] flex-wrap items-center justify-between gap-3 rounded-full border border-outline-variant bg-surface-container/90 px-4 py-2 backdrop-blur-md card-ambient">
         {/* Left: Geometric KrishiSync Mark + Brand + Pill */}
         <Link
           to="/"
@@ -60,7 +66,7 @@ export function SiteHeader() {
                 : "text-on-surface-variant hover:text-on-surface")
             }
           >
-            Overview
+            {ui(lang, "navOverview")}
           </Link>
           <Link
             to="/market"
@@ -72,7 +78,7 @@ export function SiteHeader() {
                 : "text-on-surface-variant hover:text-on-surface")
             }
           >
-            Live Market
+            {ui(lang, "navMarket")}
           </Link>
           <Link
             to="/farmer"
@@ -84,15 +90,16 @@ export function SiteHeader() {
                 : "text-on-surface-variant hover:text-on-surface")
             }
           >
-            Farmer Cockpit
+            {ui(lang, "navCockpit")}
           </Link>
           <Link
             to="/farmer"
             search={{}}
             hash="logistics-corridors"
+            onClick={scrollToLogistics}
             className="rounded-full px-4 py-1.5 font-label text-xs font-semibold text-on-surface-variant transition-colors hover:text-on-surface"
           >
-            Logistics Map
+            {ui(lang, "navLogistics")}
           </Link>
         </nav>
 
@@ -111,8 +118,8 @@ export function SiteHeader() {
                 className={
                   "rounded-full px-2.5 py-1 font-label text-[11px] font-semibold transition-colors " +
                   (lang === p.code
-                    ? "bg-surface-container text-on-surface shadow-sm"
-                    : "text-on-surface-variant hover:text-on-surface")
+                    ? "bg-command-panel text-on-command-panel shadow-sm"
+                    : "bg-transparent text-on-surface-variant hover:text-on-surface")
                 }
               >
                 {p.short}
@@ -131,18 +138,20 @@ export function SiteHeader() {
           <button
             type="button"
             onClick={() => setGraderOpen(true)}
-            className="hidden items-center justify-center rounded-full bg-command-panel px-4 py-2 font-label text-xs font-semibold text-on-command-panel transition-colors hover:bg-command-surface sm:inline-flex"
+            className="inline-flex items-center justify-center rounded-full bg-command-panel px-3.5 py-2 font-label text-xs font-semibold text-on-command-panel transition-colors hover:bg-command-surface"
           >
-            List Harvest
+            {ui(lang, "listHarvest")}
           </button>
 
           <button
             type="button"
             onClick={() => setDrawerOpen(true)}
-            className="inline-flex items-center justify-center gap-1.5 rounded-full bg-primary px-4 py-2 font-label text-xs font-semibold text-on-primary transition-opacity hover:opacity-90"
+            className="inline-flex items-center justify-center gap-1.5 rounded-full bg-primary px-3.5 py-2 font-label text-xs font-semibold text-on-primary transition-opacity hover:opacity-90"
           >
             <ShoppingBasket className="h-4 w-4" />
-            <span className="font-mono tabular-nums">Basket · {totalItems}</span>
+            <span className="font-mono tabular-nums">
+              {ui(lang, "basket")} · {totalItems}
+            </span>
           </button>
         </div>
       </div>
@@ -150,9 +159,9 @@ export function SiteHeader() {
       {/* Mobile Compact Navigation Pills */}
       <nav className="mx-auto mt-2 flex max-w-[1344px] items-center justify-center gap-1.5 overflow-x-auto lg:hidden">
         {[
-          { to: "/" as const, label: "Overview" },
-          { to: "/market" as const, label: "Market" },
-          { to: "/farmer" as const, label: "Farmer Cockpit" },
+          { to: "/" as const, label: ui(lang, "navOverview") },
+          { to: "/market" as const, label: ui(lang, "navMarket") },
+          { to: "/farmer" as const, label: ui(lang, "navCockpit") },
           { to: "/settings" as const, label: "Settings" },
         ].map((item) => (
           <Link

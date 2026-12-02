@@ -19,6 +19,8 @@ import {
 } from "@/lib/api";
 import { useRole } from "@/lib/role-context";
 import { useCart } from "@/lib/cart-context";
+import { useLanguage } from "@/lib/language-context";
+import { ui } from "@/lib/languages";
 
 export const Route = createRoute({
   getParentRoute: () => RootRoute,
@@ -48,6 +50,7 @@ function FarmerDesk() {
   const { action } = Route.useSearch();
   const { farmer } = useRole();
   const { setGraderOpen } = useCart();
+  const { lang } = useLanguage();
   const queryClient = useQueryClient();
 
   const [arbCrop, setArbCrop] = useState("Red Onion");
@@ -57,6 +60,14 @@ function FarmerDesk() {
   useEffect(() => {
     if (action === "list") setGraderOpen(true);
   }, [action, setGraderOpen]);
+
+  useEffect(() => {
+    if (window.location.hash === "#logistics-corridors") {
+      window.setTimeout(() => {
+        document.getElementById("logistics-corridors")?.scrollIntoView({ behavior: "smooth" });
+      }, 150);
+    }
+  }, []);
 
   const { data, isLoading } = useQuery({
     queryKey: ["dashboard-data", farmer.id],
@@ -110,7 +121,7 @@ function FarmerDesk() {
         <section className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-3">
             <h1 className="font-headline text-2xl font-bold tracking-tight text-on-surface lg:text-4xl">
-              Farmer Cockpit · {data?.active_farmer?.village || farmer.village}
+              {ui(lang, "cockpitTitle")} · {data?.active_farmer?.village || farmer.village}
             </h1>
             <Link
               to="/settings"

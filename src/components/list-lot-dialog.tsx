@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, Camera, Check, Loader2, Route, ScanLine, ShieldCheck, X } from "lucide-react";
 import { useRole } from "@/lib/role-context";
 import { createListingApi, gradeCropPhoto, type CropGradingResult } from "@/lib/api";
-import { HERO_PREVIEW_IMAGE } from "@/lib/crop-images";
+import { getCropImage } from "@/lib/crop-images";
 
 function compressImageToDataUrl(file: File): Promise<{ dataUrl: string; blob: Blob }> {
   return new Promise((resolve, reject) => {
@@ -81,9 +81,9 @@ export function ListLotDialog({ open, onClose }: { open: boolean; onClose: () =>
   const { farmer } = useRole();
   const queryClient = useQueryClient();
 
-  const [crop, setCrop] = useState("");
+  const [crop, setCrop] = useState("Vine Tomato");
   const [qty, setQty] = useState("200");
-  const [price, setPrice] = useState("");
+  const [price, setPrice] = useState("34");
   const [organic, setOrganic] = useState(false);
   const [note, setNote] = useState("");
   const [presetActive, setPresetActive] = useState<"tomato" | "onion" | null>(null);
@@ -265,7 +265,7 @@ export function ListLotDialog({ open, onClose }: { open: boolean; onClose: () =>
               <div className="relative rounded-lg border-2 border-dashed border-primary/60 bg-command-panel p-2">
                 <div className="relative overflow-hidden rounded-md">
                   <img
-                    src={photoDataUrl || HERO_PREVIEW_IMAGE}
+                    src={getCropImage(crop, photoDataUrl)}
                     alt="Produce scan preview"
                     className="h-64 w-full object-cover"
                   />

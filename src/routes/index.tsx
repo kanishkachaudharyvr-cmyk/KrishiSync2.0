@@ -18,7 +18,9 @@ import { ProduceCard } from "@/components/produce-card";
 import { fetchDashboard } from "@/lib/api";
 import { useRole } from "@/lib/role-context";
 import { useCart } from "@/lib/cart-context";
-import { HERO_PREVIEW_IMAGE } from "@/lib/crop-images";
+import { useLanguage } from "@/lib/language-context";
+import { ui } from "@/lib/languages";
+import { getCropImage } from "@/lib/crop-images";
 
 export const Route = createRoute({
   getParentRoute: () => RootRoute,
@@ -29,6 +31,7 @@ export const Route = createRoute({
 function Home() {
   const { farmer } = useRole();
   const { setGraderOpen } = useCart();
+  const { lang } = useLanguage();
 
   const { data } = useQuery({
     queryKey: ["dashboard-data", farmer.id],
@@ -38,7 +41,10 @@ function Home() {
   const listings = data?.marketplace_listings ?? [];
   const metrics = data?.platform_metrics;
   const firstRoute = data?.pooled_routes?.[0];
-  const heroLot = listings[1] || listings[0];
+  const heroLot =
+    listings.find((l) => l.crop_name.toLowerCase().includes("tomato")) ||
+    listings.find((l) => l.crop_name.toLowerCase().includes("onion")) ||
+    listings[0];
 
   return (
     <div className="flex min-h-screen flex-col bg-surface text-on-surface">
@@ -52,17 +58,15 @@ function Home() {
             <div className="flex flex-col items-start gap-5 lg:col-span-7">
               <span className="inline-flex items-center gap-2 rounded-full border border-primary/40 bg-command-surface px-3 py-1 font-mono text-xs text-primary-container">
                 <span className="ks-pulse-dot h-2 w-2 rounded-full bg-primary" />
-                BUILT FOR BHARAT · MULTIMODAL AI
+                {ui(lang, "heroBadge")}
               </span>
 
               <h1 className="font-display text-[32px] font-extrabold leading-[1.12] tracking-tight text-on-command-panel lg:text-[48px]">
-                Turn a crop photo &amp; 5-second voice note into guaranteed farm-gate profit.
+                {ui(lang, "heroTitle")}
               </h1>
 
               <p className="max-w-xl text-base leading-relaxed text-on-command-surface/85">
-                Instant vision grading scores harvest quality in seconds, compares lots against
-                live APMC mandi &amp; weather spoilage risk, and dispatches pooled milk-run trucks
-                straight from village clusters to buyers.
+                {ui(lang, "heroDesc")}
               </p>
 
               <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -71,7 +75,7 @@ function Home() {
                   search={{ q: "" }}
                   className="inline-flex items-center justify-center rounded-full bg-primary px-6 py-3 font-label text-sm font-bold text-on-primary transition-opacity hover:opacity-90"
                 >
-                  Explore Live Harvest →
+                  {ui(lang, "exploreMarket")}
                 </Link>
                 <button
                   type="button"
@@ -79,7 +83,7 @@ function Home() {
                   className="inline-flex items-center justify-center gap-2 rounded-full border border-on-command-surface/30 bg-command-surface/65 px-6 py-3 font-label text-sm font-semibold text-on-command-panel transition-colors hover:border-primary"
                 >
                   <Camera className="h-4 w-4 text-primary" />
-                  Try AI Crop Grader
+                  {ui(lang, "tryGrader")}
                 </button>
               </div>
             </div>
@@ -101,7 +105,7 @@ function Home() {
 
                 <div className="relative overflow-hidden rounded-md border border-on-command-surface/15">
                   <img
-                    src={heroLot?.photo_data_url || HERO_PREVIEW_IMAGE}
+                    src={getCropImage(heroLot?.crop_name || "Vine Tomato", heroLot?.photo_data_url)}
                     alt={heroLot?.crop_name || "Fresh produce crate under AI inspection"}
                     className="h-60 w-full object-cover"
                   />

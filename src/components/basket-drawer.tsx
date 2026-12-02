@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Loader2, Minus, Plus, ShoppingBasket, Trash2, X } from "lucide-react";
 import { useCart } from "@/lib/cart-context";
@@ -37,6 +37,20 @@ export function BasketDrawer() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [receipt, setReceipt] = useState<string>("");
+
+  useEffect(() => {
+    setBuyerName(customer.name);
+    setBuyerType(customer.buyerType || "Household");
+    setBuyerPhone(customer.phone);
+    setAddress(customer.address);
+    setSlot(customer.deliverySlot);
+  }, [customer]);
+
+  useEffect(() => {
+    if (items.length > 0 && receipt) {
+      setReceipt("");
+    }
+  }, [items.length, receipt]);
 
   if (!drawerOpen) return null;
 
