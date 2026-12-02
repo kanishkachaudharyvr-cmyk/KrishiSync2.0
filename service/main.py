@@ -5,11 +5,13 @@ from typing import Literal
 from uuid import UUID, uuid4
 
 import jwt
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import SQLAlchemyError
+
+from service.voice import Command, resolve
 
 app = FastAPI(title="KrishiSync", version="0.1.0")
 bearer = HTTPBearer()
@@ -17,7 +19,10 @@ bearer = HTTPBearer()
 
 @lru_cache
 def database():
-    return create_engine(os.environ["DATABASE_URL"], pool_pre_ping=True)
+    url = os.environ["DATABASE_URL"]
+    if url.startswith("sqlite") and (os.getenv("KRISHISYNC_ENV") != "local" or os.getenv("VERCEL")):
+        raise RuntimeError("SQLite requires explicit local mode")
+    return create_engine(url, pool_pre_ping=True)
 
 
 @lru_cache
@@ -28,14 +33,14 @@ def keys():
     return jwt.PyJWKClient(issuer + "/.well-known/jwks.json", timeout=4)
 
 
-def subject(credentials: HTTPAuthorizationCredentials = Depends(bearer)) -> UUID:
+def subject(credentials: HTTPAuthorizationCredentials = Depends(bearer)) -> str:
     try:
         token = credentials.credentials
         key = keys().get_signing_key_from_jwt(token)
         claims = jwt.decode(token, key.key, algorithms=["ES256", "RS256"],
                             issuer=os.environ["AUTH_ISSUER"].rstrip("/"),
                             audience="authenticated", options={"require": ["sub", "exp"]})
-        return UUID(claims["sub"])
+        return str(UUID(claims["sub"]))
     except (jwt.PyJWKClientConnectionError, KeyError):
         raise HTTPException(503, "Identity provider unavailable") from None
     except (jwt.PyJWTError, TypeError, ValueError):
@@ -62,7 +67,7 @@ def ready():
 
 
 @app.put("/api/me")
-def enroll(body: Enrollment, user: UUID = Depends(subject)):
+def enroll(body: Enrollment, user: str = Depends(subject)):
     with database().begin() as conn:
         conn.execute(text("insert into accounts(id,role) values (:id,:role) on conflict(id) do nothing"),
                      {"id": user, "role": body.role})
@@ -72,7 +77,7 @@ def enroll(body: Enrollment, user: UUID = Depends(subject)):
     return {"id": user, "role": role}
 
 
-def farmer(user: UUID = Depends(subject)):
+def farmer(user: str = Depends(subject)):
     with database().connect() as conn:
         role = conn.scalar(text("select role from accounts where id=:id"), {"id": user})
     if role != "farmer":
@@ -86,15 +91,30 @@ class Farm(BaseModel):
 
 
 @app.post("/api/farms", status_code=201)
-def register_farm(body: Farm, owner: UUID = Depends(farmer)):
-    record = {"id": uuid4(), "owner": owner, **body.model_dump()}
+def register_farm(body: Farm, owner: str = Depends(farmer),
+                  idempotency_key: UUID | None = Header(default=None)):
+    record = {"id": str(uuid4()), "owner": owner, "request_key": str(idempotency_key or uuid4()), **body.model_dump()}
     with database().begin() as conn:
-        conn.execute(text("insert into farms(id,owner,name,district) values (:id,:owner,:name,:district)"), record)
-    return record
+        conn.execute(text("""
+            insert into farms(id,owner,name,district,request_key)
+            values (:id,:owner,:name,:district,:request_key)
+            on conflict(owner,request_key) do nothing
+        """), record)
+        saved = conn.execute(text("""
+            select id,name,district from farms where owner=:owner and request_key=:request_key
+        """), record).mappings().one()
+        if saved["name"] != body.name or saved["district"] != body.district:
+            raise HTTPException(409, "Request key already used with different details")
+        return dict(saved)
+
+
+@app.post("/api/voice/resolve")
+def resolve_command(command: Command, owner: str = Depends(farmer)):
+    return resolve(command)
 
 
 @app.get("/api/farms")
-def list_farms(owner: UUID = Depends(farmer)):
+def list_farms(owner: str = Depends(farmer)):
     with database().connect() as conn:
         return conn.execute(text("select id,name,district from farms where owner=:owner order by name,id"),
                             {"owner": owner}).mappings().all()

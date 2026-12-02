@@ -13,3 +13,9 @@ Accounts store the provider subject and server-assigned role. Farms reference th
 Run docker compose up -d db. The development database initializes the supplied migration on first startup. Install dependencies with python -m pip install -r service/requirements.txt. Copy .env.example to .env and configure DATABASE_URL with the local development password from compose.yaml and AUTH_ISSUER with your project's asymmetric JWT issuer. Install python-dotenv for Uvicorn env-file support. Start python -m uvicorn service.main:app --env-file .env. Open /docs for the interactive API.
 
 GET /api/health checks process liveness. GET /api/ready checks database connectivity and account table availability. PUT /api/me enrolls the authenticated subject. GET and POST /api/farms list and register private farms. Supply the provider access token as a bearer credential.
+## Current entry points
+
+Browser → React farmer workspace → /api → service.main → PostgreSQL
+Browser → configured HTTPS authentication issuer → short-lived access token
+
+The Vercel Python entry point now imports the same API as local Uvicorn. Run all numbered migrations in order on an existing database. Fresh Compose volumes initialize both automatically. Supply VITE_AUTH_ISSUER and VITE_AUTH_PUBLIC_KEY before building Vite. Use a provider publishable key. Run npm ci and npm run dev for the frontend. The development proxy forwards /api to localhost:8000. POST /api/voice/resolve validates the authenticated farmer and resolves a transcript without mutating records.

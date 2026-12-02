@@ -21,3 +21,10 @@ The active API defines SQLAlchemy models independently of database.py. Startup c
 Production and pilot release are blocked by the legacy trust model and ephemeral storage. No deployments or live transactions verified.
 
 M1/M2 partial implementation in service/main.py and migrations/. Python syntax compilation passed. The new service is independent of the legacy application. Browser journeys, authentication with a real issuer and database behavior remain unverified.
+# Current runtime verification
+
+The Vercel entry point imports service.main and the React entry point mounts the authenticated farmer workspace. Legacy login, voice, query and purchase paths returned 404 under TestClient. No production release was performed. Legacy marketplace UI source remains in the repository for reference.
+
+Three grouped pytest cases passed on SQLite and disposable PostgreSQL. They verify signed fixture tokens, issuer/audience/expiry rejection, independent owners, role escalation rejection, retry-safe farm creation, engine reconnect and deterministic English/Marathi transcript resolution. Hosted sign-in, real audio and commerce are unverified. Type checking passed after correcting the request-body type. Frontend lint finished with ten pre-existing refresh warnings. Initial npm audit reported one moderate and three high findings.
+
+The farmer workspace accepts email/password through the configured provider and stores the access token in memory. Enroll a provider-created test account explicitly. Use the example commands on screen. The browser only submits the reviewed transcript to the backend. PostgreSQL testing used an embedded Windows binary because Docker Desktop was stopped.

@@ -9,3 +9,8 @@ Test whether advance commitments for Nashik onions help farmers and wholesale bu
 - When did quantities last change after agreement? How did you settle the difference?
 - Show how you record expenditure and weigh produce today.
 - Which step still needs a phone call when the internet is unavailable?
+## Voice-native product
+
+Every Voice. Every Farm. Every Opportunity.
+
+The current farmer slice supports sign-in, enrollment and two transcript commands. The required pilot links market estimates and farm simulations to confirmed procurement and measured inventory. Logistics remains deferred.

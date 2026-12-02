@@ -1,0 +1,3 @@
+# KrishiVoice implementation
+
+The browser requests recognition only on user activation. It displays the transcript for review. Typed input enters the same resolver. Authenticated POST /api/voice/resolve supports two farmer actions. farm.list reads owner-scoped records. farm.create extracts name and district, shows a localized readback and requires a separate confirmation button. The client supplies a UUID for retries, and the server enforces uniqueness per farmer. The resolver accepts a bounded string and matches explicit command forms. It stores no audio. Browser provider audio handling requires separate evaluation. Conversation context, translation, multi-provider routing and signed server-side confirmation challenges are pending.
