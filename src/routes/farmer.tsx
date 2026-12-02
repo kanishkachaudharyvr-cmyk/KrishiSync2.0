@@ -25,9 +25,8 @@ import { ui } from "@/lib/languages";
 export const Route = createRoute({
   getParentRoute: () => RootRoute,
   path: "/farmer",
-  validateSearch: (search: Record<string, unknown>) => ({
-    action: search["action"] === "list" ? ("list" as const) : undefined,
-  }),
+  validateSearch: (search: Record<string, unknown>): { action?: "list" | undefined } =>
+    search["action"] === "list" ? { action: "list" as const } : {},
   component: FarmerDesk,
 });
 

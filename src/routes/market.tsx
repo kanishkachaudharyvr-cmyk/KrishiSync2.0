@@ -16,9 +16,9 @@ const grades = ["All", "Grade A", "Grade B", "Grade C"] as const;
 export const Route = createRoute({
   getParentRoute: () => RootRoute,
   path: "/market",
-  validateSearch: (search: Record<string, unknown>) => ({
+  validateSearch: (search: Record<string, unknown>): { q: string; intent?: "buy" | undefined } => ({
     q: typeof search["q"] === "string" ? (search["q"] as string) : "",
-    intent: search["intent"] === "buy" ? ("buy" as const) : undefined,
+    ...(search["intent"] === "buy" ? { intent: "buy" as const } : {}),
   }),
   component: Market,
 });
