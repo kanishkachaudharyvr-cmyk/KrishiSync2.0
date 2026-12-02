@@ -199,7 +199,12 @@ SAMPLE_ORDER_CODES = {"KS-2481", "KS-2480", "KS-2478"}
 
 
 def resolve_database_url() -> tuple[str, str]:
-    raw = (os.getenv("DATABASE_URL") or os.getenv("TEST_POSTGRES_URL") or "").strip()
+    raw = (
+        os.getenv("TEST_POSTGRES_URL")
+        or os.getenv("DATABASE_URL")
+        or os.getenv("POSTGRES_URL")
+        or ""
+    ).strip()
     if raw:
         if raw.startswith("postgres://"):
             raw = raw.replace("postgres://", "postgresql://", 1)
