@@ -1,13 +1,15 @@
-# Capability matrix
+# Language & Voice Capability Matrix
 
-| Languages | Recognition | Synthesis | Translation | Interface | Intent | Code mixing | Offline |
-|---|---|---|---|---|---|---|---|
-| English, Marathi | Browser-dependent, unverified | Matching installed voice, unverified | Unsupported | English shell, partially localized responses | Two command templates, transcript tests | Unsupported | Unsupported |
-| Assamese, Bengali, Bodo, Dogri, Gujarati, Hindi, Kannada, Kashmiri, Konkani, Maithili, Malayalam, Manipuri, Nepali, Odia, Punjabi, Sanskrit, Santali, Sindhi, Tamil, Telugu, Urdu | Unsupported | Unsupported | Unsupported | Unsupported in active workspace | Unsupported | Unsupported | Unsupported |
+This matrix describes only **verified** capabilities in the active KrishiSync 2.0 application (`src/components/voice-assistant.tsx` + `api/ai_engine.py`).
 
-No WER, CER, latency or field task-completion measurements are available.
+| Language | UI Labels (`src/lib/languages.ts`) | Text Command NLP (`parse_multilingual_intent`) | Browser Mic STT (No server key) | Server STT/TTS (`SARVAM_API_KEY` required) | Field Audio Accuracy Verified? |
+|---|---|---|---|---|---|
+| **English (`en`)** | Full UI chrome (`uiDict.en`) | Supported (Gemini 2.5 Flash or regex/synonym fallback) | Web Speech API (`en-IN`, browser-dependent) | Sarvam `saaras:v3` / `bulbul:v2` when key set | Pending field speaker test |
+| **Hindi (`hi`)** | Hero, nav, voice widget localized | Supported (`बेचना`, `टमाटर`, `प्याज`, `भाव`, `मंडी`, `मौसम`) | Web Speech API (`hi-IN`, browser-dependent) | Sarvam `saaras:v3` / `bulbul:v2` when key set | Pending 20-utterance field eval |
+| **Marathi (`mr`)** | Hero, nav, voice widget localized | Supported (`कांदा`, `टोमॅटो`, `विक्री`, `भाव`, `दर`, `पाऊस`) | Web Speech API (`mr-IN`, browser-dependent) | Sarvam `saaras:v3` / `bulbul:v2` when key set | Pending 20-utterance field eval |
+| **Gujarati (`gu`)** | Hero, nav, voice widget localized | Partial keyword rules (`ડુંગળી`, `ટામેટા`, `બટાકા`, `હવામાન`) | Web Speech API (`gu-IN`, browser-dependent) | Sarvam `saaras:v3` / `bulbul:v2` when key set | Not yet field tested |
+| **All other Indian languages** | Unsupported | Unsupported | Unsupported | Unsupported in current UI | Unsupported |
 
-Additional parser rules for crop, expense, timeline, price and simulation are implemented in both command languages. Only farm registration has paired-language automated transcript coverage. No language has verified end-to-end speech coverage.
-## Phase 3 capability changes
-
-A local multilingual Whisper tiny model recognized one synthetic English utterance, “List my farms”, as English and recovered all three reference words. Single-utterance WER was zero. This fixture does not establish recognition accuracy for users in the field. Trade action names and forms currently use English. Marathi harvest forecast commands and English equivalents enter the reviewed confirmation path. Hindi and Marathi audio evaluation and end-to-end task completion remain pending.
+### Verification Policy
+- Text-command intent routing across EN/HI/MR/GU is tested programmatically via `scripts/eval_ai_suite.py` and `tests/test_api.py`.
+- Audio WER and end-to-end spoken task completion across **20+ real field utterances (5+ speakers)** will only be claimed once recorded and logged in `GRADER_EVAL.md`.

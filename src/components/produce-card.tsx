@@ -29,6 +29,11 @@ export function ProduceCard({ item }: { item: ProduceListing }) {
           <span className="absolute right-2.5 top-2.5 inline-flex items-center rounded-full bg-primary px-2.5 py-1 font-mono text-[11px] font-semibold text-on-primary tabular-nums">
             {item.shelf_life_days}d Shelf Life
           </span>
+          {(item.is_sample || item.analysis_mode === "seeded") && (
+            <span className="absolute bottom-2.5 right-2.5 inline-flex items-center rounded-full border border-secondary/60 bg-command-panel/90 px-2 py-0.5 font-mono text-[10px] font-semibold text-secondary">
+              Sample Lot
+            </span>
+          )}
         </div>
 
         {/* Body */}

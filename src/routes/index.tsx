@@ -1,21 +1,24 @@
+import { useState, type FormEvent } from "react";
 import { createRoute, Link } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Route as RootRoute } from "./__root";
 import {
   BarChart3,
   Camera,
   CheckCircle2,
   Clock,
+  Loader2,
   Route as RouteIcon,
   ScanLine,
   ShieldCheck,
   TrendingUp,
   Truck,
+  UserRound,
   Wallet,
 } from "lucide-react";
 import { SiteHeader, SiteFooter } from "@/components/site-header";
 import { ProduceCard } from "@/components/produce-card";
-import { fetchDashboard } from "@/lib/api";
+import { fetchDashboard, joinWaitlistApi } from "@/lib/api";
 import { useRole } from "@/lib/role-context";
 import { useCart } from "@/lib/cart-context";
 import { useLanguage } from "@/lib/language-context";
@@ -32,18 +35,57 @@ function Home() {
   const { farmer } = useRole();
   const { setGraderOpen } = useCart();
   const { lang } = useLanguage();
+  const queryClient = useQueryClient();
+
+  const [wlName, setWlName] = useState("");
+  const [wlVillage, setWlVillage] = useState("Lasalgaon, Nashik");
+  const [wlCrop, setWlCrop] = useState("Red Onion");
+  const [wlPhone, setWlPhone] = useState("");
+  const [wlRole, setWlRole] = useState("Farmer");
+  const [wlMsg, setWlMsg] = useState("");
+  const [wlErr, setWlErr] = useState("");
 
   const { data } = useQuery({
     queryKey: ["dashboard-data", farmer.id],
     queryFn: () => fetchDashboard(farmer.id),
   });
 
+  const wlMut = useMutation({
+    mutationFn: joinWaitlistApi,
+    onSuccess: (res) => {
+      setWlErr("");
+      setWlMsg(res.message);
+      setWlName("");
+      setWlPhone("");
+      void queryClient.invalidateQueries({ queryKey: ["dashboard-data"] });
+    },
+    onError: (err) => {
+      setWlMsg("");
+      setWlErr(err instanceof Error ? err.message : "Could not join waitlist.");
+    },
+  });
+
+  function submitWaitlist(e: FormEvent) {
+    e.preventDefault();
+    setWlMsg("");
+    setWlErr("");
+    wlMut.mutate({
+      full_name: wlName,
+      village: wlVillage,
+      crop: wlCrop,
+      whatsapp_phone: wlPhone,
+      role: wlRole,
+    });
+  }
+
   const listings = data?.marketplace_listings ?? [];
   const metrics = data?.platform_metrics;
   const firstRoute = data?.pooled_routes?.[0];
+  const dataStatus = data?.data_status;
+  const waitlist = data?.waitlist_summary;
   const heroLot =
-    listings.find((l) => l.crop_name.toLowerCase().includes("tomato")) ||
     listings.find((l) => l.crop_name.toLowerCase().includes("onion")) ||
+    listings.find((l) => l.crop_name.toLowerCase().includes("tomato")) ||
     listings[0];
 
   return (
@@ -148,15 +190,33 @@ function Home() {
           </div>
         </section>
 
-        {/* 2. 4-Metric Live Ticker Strip (100% DB-backed) */}
+        {/* 2. Honest Data-Source & Sample Fixture Notice + 4-Metric Strip */}
+        {(dataStatus?.has_sample_fixtures || !dataStatus?.agmarknet_live) && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-secondary/40 bg-secondary-container/45 px-4 py-2.5 text-xs text-on-surface">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="h-4 w-4 shrink-0 text-secondary" />
+              <span>
+                <strong>Transparency Notice:</strong> Pre-loaded marketplace lots, orders, and APMC
+                reference prices shown below are{" "}
+                <strong>sample benchmark data</strong> unless tagged with live AGMARKNET/OGD sync.
+                Weather telemetry is fetched from <strong>Open-Meteo</strong>.
+              </span>
+            </div>
+            <span className="font-mono text-[11px] font-semibold">
+              {dataStatus?.sample_lots_count ?? 6} Sample Lots ·{" "}
+              {dataStatus?.verified_orders_count ?? 0} User Orders
+            </span>
+          </div>
+        )}
+
         <section
-          aria-label="Live supply chain metrics"
+          aria-label="Supply chain metrics"
           className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
         >
           <article className="ks-card flex flex-col justify-between gap-2 p-5">
             <div className="flex items-center justify-between">
               <span className="font-label text-xs font-semibold text-on-surface-variant">
-                Active Verified Lots
+                Verified &amp; Sample Lots
               </span>
               <span className="ks-pulse-dot h-2 w-2 rounded-full bg-primary" />
             </div>
@@ -373,6 +433,90 @@ function Home() {
                 </p>
               </div>
             </div>
+          </div>
+        </section>
+        {/* 6. Real Pilot Waitlist Capture (DB-backed count, 0 seeded fake signups) */}
+        <section
+          id="pilot-waitlist"
+          className="rounded-xl border border-primary/35 bg-command-panel p-6 text-on-command-panel lg:p-8"
+        >
+          <div className="grid grid-cols-1 items-center gap-6 lg:grid-cols-12">
+            <div className="flex flex-col gap-3 lg:col-span-5">
+              <div className="inline-flex w-fit items-center gap-2 rounded-full border border-primary/40 bg-command-surface px-3 py-1 font-mono text-xs text-primary-container">
+                <UserRound className="h-3.5 w-3.5 text-primary" />
+                <span className="tabular-nums">
+                  {waitlist?.total_signups ?? 0} Verified Pilot Signups
+                </span>
+                {waitlist?.latest_signup_at && (
+                  <span className="text-on-command-surface/70">
+                    · Updated {new Date(waitlist.latest_signup_at).toLocaleDateString("en-IN")}
+                  </span>
+                )}
+              </div>
+              <h2 className="font-headline text-2xl font-bold text-on-command-panel">
+                Join the Nashik Onion &amp; Farmer Pilot
+              </h2>
+              <p className="text-sm text-on-command-surface/80">
+                Farmers, mandi traders, HoReCa kitchens &amp; FPOs: leave your WhatsApp number to
+                test photo grading and pooled pickups on your next harvest lot.
+              </p>
+            </div>
+
+            <form
+              onSubmit={submitWaitlist}
+              className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:col-span-7"
+            >
+              <input
+                required
+                value={wlName}
+                onChange={(e) => setWlName(e.target.value)}
+                placeholder="Your Name (e.g. Ramesh Patil)"
+                className="rounded-DEFAULT border border-on-command-surface/20 bg-command-surface px-3.5 py-2.5 text-sm text-on-command-panel placeholder:text-on-command-surface/55 focus:border-primary focus:outline-none"
+              />
+              <input
+                required
+                value={wlVillage}
+                onChange={(e) => setWlVillage(e.target.value)}
+                placeholder="Village / Mandi (e.g. Lasalgaon)"
+                className="rounded-DEFAULT border border-on-command-surface/20 bg-command-surface px-3.5 py-2.5 text-sm text-on-command-panel placeholder:text-on-command-surface/55 focus:border-primary focus:outline-none"
+              />
+              <input
+                required
+                value={wlPhone}
+                onChange={(e) => setWlPhone(e.target.value)}
+                placeholder="WhatsApp / Mobile (10 digits)"
+                className="rounded-DEFAULT border border-on-command-surface/20 bg-command-surface px-3.5 py-2.5 font-mono text-sm text-on-command-panel placeholder:text-on-command-surface/55 focus:border-primary focus:outline-none"
+              />
+              <div className="flex gap-2">
+                <input
+                  value={wlCrop}
+                  onChange={(e) => setWlCrop(e.target.value)}
+                  placeholder="Crop"
+                  className="min-w-0 flex-1 rounded-DEFAULT border border-on-command-surface/20 bg-command-surface px-3 py-2.5 text-sm text-on-command-panel placeholder:text-on-command-surface/55 focus:border-primary focus:outline-none"
+                />
+                <select
+                  value={wlRole}
+                  onChange={(e) => setWlRole(e.target.value)}
+                  className="rounded-DEFAULT border border-on-command-surface/20 bg-command-surface px-3 py-2.5 text-sm text-on-command-panel focus:border-primary focus:outline-none"
+                >
+                  <option value="Farmer">Farmer</option>
+                  <option value="FPO / Aggregator">FPO</option>
+                  <option value="Buyer / Kirana">Buyer</option>
+                </select>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-3 sm:col-span-2">
+                <button
+                  type="submit"
+                  disabled={wlMut.isPending}
+                  className="inline-flex items-center gap-2 rounded-full bg-primary px-6 py-2.5 font-label text-sm font-bold text-on-primary transition-opacity hover:opacity-90 disabled:opacity-60"
+                >
+                  {wlMut.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+                  Register on Pilot Waitlist
+                </button>
+                {wlMsg && <p className="text-xs font-semibold text-primary">{wlMsg}</p>}
+                {wlErr && <p className="text-xs font-semibold text-red-400">{wlErr}</p>}
+              </div>
+            </form>
           </div>
         </section>
       </main>

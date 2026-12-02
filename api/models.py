@@ -12,6 +12,7 @@ from sqlalchemy import (
     Text,
     ForeignKey,
     DateTime,
+    UniqueConstraint,
 )
 from sqlalchemy.orm import declarative_base, sessionmaker, relationship
 
@@ -156,8 +157,49 @@ class PooledRoute(Base):
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
 
 
+class WaitlistEntry(Base):
+    """Real farmer/buyer/FPO pilot signups captured via the site (starts empty; never seeded)."""
+
+    __tablename__ = "waitlist_entries"
+
+    id = Column(Integer, primary_key=True, index=True)
+    full_name = Column(String, nullable=False)
+    village = Column(String, nullable=False)
+    crop = Column(String, nullable=False, default="Red Onion")
+    whatsapp_phone = Column(String, unique=True, index=True, nullable=False)
+    role = Column(String, nullable=False, default="Farmer")
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+
+class MandiObservation(Base):
+    """Authorized AGMARKNET / OGD daily mandi price observations with full provenance."""
+
+    __tablename__ = "mandi_observations"
+    __table_args__ = (
+        UniqueConstraint("market", "crop", "variety", "grade", "arrival_date", name="uq_mandi_obs_series"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    market = Column(String, index=True, nullable=False)
+    district = Column(String, default="")
+    state = Column(String, index=True, nullable=False)
+    crop = Column(String, index=True, nullable=False)
+    variety = Column(String, default="")
+    grade = Column(String, default="")
+    arrival_date = Column(String, index=True, nullable=False)  # ISO YYYY-MM-DD
+    min_inr_quintal = Column(Float, nullable=False)
+    modal_inr_quintal = Column(Float, nullable=False)
+    max_inr_quintal = Column(Float, nullable=False)
+    modal_inr_kg = Column(Float, nullable=False)
+    source = Column(String, nullable=False, default="data.gov.in-ogd")
+    retrieved_at = Column(String, nullable=False)
+
+
+SAMPLE_ORDER_CODES = {"KS-2481", "KS-2480", "KS-2478"}
+
+
 def resolve_database_url() -> tuple[str, str]:
-    raw = os.getenv("DATABASE_URL", "").strip()
+    raw = (os.getenv("DATABASE_URL") or os.getenv("TEST_POSTGRES_URL") or "").strip()
     if raw:
         if raw.startswith("postgres://"):
             raw = raw.replace("postgres://", "postgresql://", 1)

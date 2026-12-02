@@ -81,9 +81,10 @@ export function ListLotDialog({ open, onClose }: { open: boolean; onClose: () =>
   const { farmer } = useRole();
   const queryClient = useQueryClient();
 
-  const [crop, setCrop] = useState("Vine Tomato");
-  const [qty, setQty] = useState("200");
-  const [price, setPrice] = useState("34");
+  const [crop, setCrop] = useState("Red Onion");
+  const [qty, setQty] = useState("320");
+  const [price, setPrice] = useState("28");
+  const [grade, setGrade] = useState("Grade A");
   const [organic, setOrganic] = useState(false);
   const [note, setNote] = useState("");
   const [presetActive, setPresetActive] = useState<"tomato" | "onion" | null>(null);
@@ -110,6 +111,7 @@ export function ListLotDialog({ open, onClose }: { open: boolean; onClose: () =>
       const res = await gradeCropPhoto(fd);
       const g = res.grading;
       setGrading(g);
+      setGrade(g.quality_grade || "Grade A");
       if (!crop.trim() || hint) setCrop(g.detected_crop);
       setPrice(String(g.recommended_price_per_kg));
     } catch (err) {
@@ -158,7 +160,7 @@ export function ListLotDialog({ open, onClose }: { open: boolean; onClose: () =>
         unit: "kg",
         price_per_kg: numPrice,
         mandi_benchmark_per_kg: grading?.mandi_benchmark_per_kg,
-        quality_grade: grading?.quality_grade || "Grade A",
+        quality_grade: grade || grading?.quality_grade || "Grade A",
         shelf_life_days: grading?.estimated_shelf_life_days || 5,
         ai_confidence: grading?.confidence || 0.88,
         ai_grade_notes: grading?.ai_grade_notes || note || "Farmer verified harvest batch",
@@ -317,18 +319,6 @@ export function ListLotDialog({ open, onClose }: { open: boolean; onClose: () =>
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => void handleSample("tomato")}
-                    className={
-                      "rounded-full px-3.5 py-1.5 font-label text-[11px] font-semibold transition-colors " +
-                      (presetActive === "tomato"
-                        ? "bg-command-panel text-on-command-panel"
-                        : "border border-outline-variant bg-surface-container-low text-on-surface hover:border-primary")
-                    }
-                  >
-                    Test Tomato
-                  </button>
-                  <button
-                    type="button"
                     onClick={() => void handleSample("onion")}
                     className={
                       "rounded-full px-3.5 py-1.5 font-label text-[11px] font-semibold transition-colors " +
@@ -338,6 +328,18 @@ export function ListLotDialog({ open, onClose }: { open: boolean; onClose: () =>
                     }
                   >
                     Test Onion
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleSample("tomato")}
+                    className={
+                      "rounded-full px-3.5 py-1.5 font-label text-[11px] font-semibold transition-colors " +
+                      (presetActive === "tomato"
+                        ? "bg-command-panel text-on-command-panel"
+                        : "border border-outline-variant bg-surface-container-low text-on-surface hover:border-primary")
+                    }
+                  >
+                    Test Tomato
                   </button>
                 </div>
               </div>
@@ -359,17 +361,26 @@ export function ListLotDialog({ open, onClose }: { open: boolean; onClose: () =>
 
                   <div>
                     <span className="font-label text-[11px] font-semibold text-on-surface-variant">
-                      Suggested Farm-Gate Price ({grading.analysis_mode})
+                      Suggested Farm-Gate Price ({grading.analysis_mode} · AI Cost: ₹
+                      {(grading.estimated_ai_cost_inr ?? 0).toFixed(2)})
                     </span>
                     <div className="mt-0.5 flex items-baseline gap-2">
                       <span className="font-mono text-2xl font-bold text-emerald-deep tabular-nums">
                         ₹{grading.recommended_price_per_kg}/kg
                       </span>
                       <span className="font-mono text-xs text-on-surface-variant line-through tabular-nums">
-                        vs ₹{grading.mandi_benchmark_per_kg} retail
+                        vs ₹{grading.mandi_benchmark_per_kg} benchmark
                       </span>
                     </div>
                   </div>
+
+                  {grading.retake_recommended && (
+                    <div className="rounded-DEFAULT border border-amber-400/60 bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-900">
+                      <strong>Retake Recommended:</strong>{" "}
+                      {grading.retake_reason ||
+                        "Confidence below 72% — capture another photo in clear daylight or override grade below."}
+                    </div>
+                  )}
 
                   <p className="text-xs text-on-surface-variant">{grading.ai_grade_notes}</p>
 
@@ -387,14 +398,27 @@ export function ListLotDialog({ open, onClose }: { open: boolean; onClose: () =>
               )}
 
               <div className="grid grid-cols-2 gap-2.5">
-                <label className="col-span-2 flex flex-col gap-1 font-label text-[11px] font-semibold text-on-surface-variant">
+                <label className="flex flex-col gap-1 font-label text-[11px] font-semibold text-on-surface-variant">
                   Crop / Produce
                   <input
                     value={crop}
                     onChange={(e) => setCrop(e.target.value)}
-                    placeholder="e.g. Vine Tomato / Red Onion"
+                    placeholder="e.g. Red Onion / Vine Tomato"
                     className="rounded-DEFAULT border border-outline-variant bg-surface-container px-3 py-2 text-sm font-normal text-on-surface focus:border-primary focus:outline-none"
                   />
+                </label>
+
+                <label className="flex flex-col gap-1 font-label text-[11px] font-semibold text-on-surface-variant">
+                  Verified Grade (Override)
+                  <select
+                    value={grade}
+                    onChange={(e) => setGrade(e.target.value)}
+                    className="rounded-DEFAULT border border-outline-variant bg-surface-container px-3 py-2 text-sm font-normal text-on-surface focus:border-primary focus:outline-none"
+                  >
+                    <option value="Grade A">Grade A</option>
+                    <option value="Grade B">Grade B</option>
+                    <option value="Grade C">Grade C</option>
+                  </select>
                 </label>
 
                 <label className="flex flex-col gap-1 font-label text-[11px] font-semibold text-on-surface-variant">

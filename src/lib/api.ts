@@ -15,6 +15,7 @@ export type ProduceListing = {
   ai_confidence: number;
   ai_grade_notes: string;
   analysis_mode: string;
+  is_sample?: boolean;
   photo_data_url: string;
   village: string;
   lat: number;
@@ -41,6 +42,7 @@ export type DirectOrder = {
   delivery_address: string;
   delivery_slot: string;
   status: "Packing" | "In Transit" | "Delivered";
+  is_sample?: boolean;
   order_date: string;
 };
 
@@ -112,6 +114,19 @@ export type DashboardData = {
   }>;
   pooled_routes: PooledRoute[];
   weather: WeatherInfo;
+  data_status?: {
+    has_sample_fixtures: boolean;
+    sample_lots_count: number;
+    sample_orders_count: number;
+    verified_orders_count: number;
+    agmarknet_live: boolean;
+    ogd_observations_count: number;
+    persistence_mode: string;
+  };
+  waitlist_summary?: {
+    total_signups: number;
+    latest_signup_at: string | null;
+  };
 };
 
 export type CropGradingResult = {
@@ -127,6 +142,9 @@ export type CropGradingResult = {
   routing_recommendation: string;
   ai_grade_notes: string;
   confidence: number;
+  retake_recommended?: boolean;
+  retake_reason?: string;
+  estimated_ai_cost_inr?: number;
   analysis_mode: string;
 };
 
@@ -139,13 +157,33 @@ export type ArbitrageChannel = {
   net_farmer_payout: number;
 };
 
+export type GradeComparisonRow = {
+  grade: string;
+  recommended_channel: string;
+  rate_per_kg: number;
+  net_farmer_payout: number;
+  net_per_quintal_inr: number;
+  apmc_per_quintal_inr: number;
+};
+
 export type ArbitrageResult = {
   crop: string;
   quantity_kg: number;
   quality_grade: string;
   mandi_source: string;
+  mandi_market?: string;
+  mandi_arrival_date?: string;
+  is_sample_benchmark?: boolean;
   weather: WeatherInfo;
   channels: ArbitrageChannel[];
+  grade_comparison?: GradeComparisonRow[];
+  unit_economics?: {
+    farmer_net_payout_inr: number;
+    buyer_platform_fee_5pct_inr: number;
+    pooled_freight_inr: number;
+    ai_grade_cost_inr: number;
+    gross_buyer_order_inr: number;
+  };
   recommended_channel: string;
   net_uplift_inr: number;
   uplift_percent: number;
@@ -162,6 +200,18 @@ export type HealthStatus = {
     sarvam_stt_and_tts: boolean;
     open_meteo_live_weather: boolean;
     agmarknet_live_api: boolean;
+  };
+  model_disclosure?: {
+    vision_and_intent_llm: string;
+    speech_stt_tts: string;
+    weather_telemetry: string;
+    mandi_prices: string;
+    estimated_ai_cost_per_grade_inr: number;
+  };
+  data_honesty?: {
+    seeded_demo_data_present: boolean;
+    agmarknet_live: boolean;
+    persistent_postgres: boolean;
   };
 };
 
@@ -275,4 +325,27 @@ export function registerFarmerApi(payload: {
       payout_upi: string;
     };
   }>("/api/auth/register", { method: "POST", body: JSON.stringify(payload) });
+}
+
+export function fetchWaitlist(): Promise<{
+  status: string;
+  total_signups: number;
+  latest_signup_at: string | null;
+}> {
+  return apiFetch("/api/waitlist");
+}
+
+export function joinWaitlistApi(payload: {
+  full_name: string;
+  village: string;
+  crop: string;
+  whatsapp_phone: string;
+  role: string;
+}) {
+  return apiFetch<{
+    status: string;
+    total_signups: number;
+    created_at: string;
+    message: string;
+  }>("/api/waitlist", { method: "POST", body: JSON.stringify(payload) });
 }

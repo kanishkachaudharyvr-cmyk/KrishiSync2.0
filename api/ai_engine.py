@@ -53,17 +53,28 @@ def _local_cv_inspect_image(image_bytes: bytes, crop_hint: str = "") -> Dict[str
 
     hsv_img = img.convert("HSV")
     hsv = np.asarray(hsv_img, dtype=np.float32)
-    h_chan = hsv[:, :, 0] / 255.0 * 360.0  # degrees
-    s_chan = hsv[:, :, 1] / 255.0
-    v_chan = hsv[:, :, 2] / 255.0
 
-    # Blemish / dark rot ratio (very low value or muddy brown-black regions)
-    dark_mask = (v_chan < 0.22) & (s_chan < 0.65)
-    blemish_pct = float(np.mean(dark_mask) * 100.0)
+    # Center-crop 70% region focuses on produce crate and reduces background vignette bias
+    h_px, w_px, _ = arr.shape
+    y0, y1 = int(h_px * 0.15), max(int(h_px * 0.85), 1)
+    x0, x1 = int(w_px * 0.15), max(int(w_px * 0.85), 1)
+    fg_hsv = hsv[y0:y1, x0:x1]
+    fg_h = fg_hsv[:, :, 0] / 255.0 * 360.0
+    fg_s = fg_hsv[:, :, 1] / 255.0
+    fg_v = fg_hsv[:, :, 2] / 255.0
 
-    # Color vibrancy & uniformity
-    mean_sat = float(np.mean(s_chan))
-    sat_std = float(np.std(s_chan))
+    # Foreground produce pixels vs dark studio/soil background
+    produce_mask = (fg_s > 0.14) | (fg_v > 0.24)
+    if float(np.mean(produce_mask)) < 0.12:
+        produce_mask = np.ones_like(fg_v, dtype=bool)
+
+    # Dark rot / spot ratio strictly inside produce region (low value + dull brownish saturation)
+    rot_mask = (fg_v < 0.24) & (fg_s > 0.12) & (fg_s < 0.58) & produce_mask
+    blemish_pct = float(np.sum(rot_mask) / max(1, np.sum(produce_mask)) * 100.0)
+
+    # Color vibrancy & uniformity across produce pixels
+    mean_sat = float(np.mean(fg_s[produce_mask]))
+    sat_std = float(np.std(fg_s[produce_mask]))
 
     # Sharpness proxy via horizontal + vertical gradient energy
     gray = 0.299 * arr[:, :, 0] + 0.587 * arr[:, :, 1] + 0.114 * arr[:, :, 2]
@@ -75,9 +86,9 @@ def _local_cv_inspect_image(image_bytes: bytes, crop_hint: str = "") -> Dict[str
     inferred_crop = crop_hint.strip()
     if not inferred_crop:
         mean_r, mean_g, mean_b = float(arr[:, :, 0].mean()), float(arr[:, :, 1].mean()), float(arr[:, :, 2].mean())
-        red_ratio = float(np.mean((h_chan < 22) | (h_chan > 335)))
-        green_ratio = float(np.mean((h_chan >= 65) & (h_chan <= 165) & (s_chan > 0.2)))
-        yellow_ratio = float(np.mean((h_chan >= 25) & (h_chan < 65) & (s_chan > 0.25)))
+        red_ratio = float(np.mean((fg_h < 22) | (fg_h > 335)))
+        green_ratio = float(np.mean((fg_h >= 65) & (fg_h <= 165) & (fg_s > 0.2)))
+        yellow_ratio = float(np.mean((fg_h >= 25) & (fg_h < 65) & (fg_s > 0.25)))
         if red_ratio > 0.35 and mean_r > mean_g * 1.15:
             inferred_crop = "Vine Tomato"
         elif green_ratio > 0.32:
@@ -87,27 +98,27 @@ def _local_cv_inspect_image(image_bytes: bytes, crop_hint: str = "") -> Dict[str
         elif mean_r > mean_b * 1.12 and mean_sat < 0.45:
             inferred_crop = "Red Onion"
         else:
-            inferred_crop = "Fresh Produce"
+            inferred_crop = "Red Onion"
 
     meta = lookup_crop_meta(inferred_crop)
     base_shelf = int(meta["base_shelf"])
 
     # Score 0..100
-    score = 88.0 - (blemish_pct * 2.1) + min(10.0, mean_sat * 16.0) - min(12.0, sat_std * 20.0)
+    score = 84.0 - (blemish_pct * 1.9) + min(12.0, mean_sat * 18.0) - min(12.0, sat_std * 18.0)
     if sharpness < 1.8:
-        score -= 4.0
+        score -= 6.0
     score = max(35.0, min(97.0, score))
 
-    if score >= 76.0 and blemish_pct < 7.0:
+    if score >= 76.0 and blemish_pct < 8.5:
         grade = "Grade A"
         shelf_days = max(2, base_shelf)
         price_mult = 1.14
-        routing = "Direct B2B HoReCa / Urban Basket (high visual uniformity)"
+        routing = "Direct B2B HoReCa / Pune-Mumbai Hub (high visual uniformity)"
     elif score >= 58.0:
         grade = "Grade B"
         shelf_days = max(1, int(round(base_shelf * 0.7)))
         price_mult = 1.0
-        routing = "Shared-Route Kirana / Mess Bulk Sale (dispatch within 24–36h)"
+        routing = "Shared-Route Kirana / Mandi Arbitrage (dispatch within 24–36h)"
     else:
         grade = "Grade C"
         shelf_days = max(1, int(round(base_shelf * 0.4)))
@@ -115,11 +126,20 @@ def _local_cv_inspect_image(image_bytes: bytes, crop_hint: str = "") -> Dict[str
         routing = "Local same-day processing / rapid clearance lot"
 
     rec_price = round(min(meta["retail_kg"] * 0.78, meta["mandi_kg"] * 1.25) * price_mult, 1)
-    confidence = round(min(0.95, 0.72 + (score / 400.0)), 2)
+    confidence = round(min(0.95, 0.58 + (score / 280.0)), 2)
+    if sharpness < 1.3 or float(np.mean(fg_v)) < 0.14:
+        confidence = min(confidence, 0.64)
+
+    retake_recommended = confidence < 0.72
+    retake_reason = (
+        "Low sharpness or dark lighting — retake photo of crate in clear daylight for reliable grading."
+        if retake_recommended
+        else ""
+    )
 
     notes = (
-        f"Visual CV scan: {blemish_pct:.1f}% dark-spot area, {mean_sat * 100:.0f}% color vibrancy, "
-        f"sharpness index {sharpness:.1f}. Estimated {shelf_days}-day transit window."
+        f"Local CV fallback scan: {blemish_pct:.1f}% rot/blemish signal, {mean_sat * 100:.0f}% vibrancy, "
+        f"sharpness {sharpness:.1f}. Estimated {shelf_days}-day transit window."
     )
 
     return {
@@ -128,14 +148,17 @@ def _local_cv_inspect_image(image_bytes: bytes, crop_hint: str = "") -> Dict[str
         "category": meta["category"],
         "emoji": meta["emoji"],
         "quality_grade": grade,
-        "visual_defects": "Minimal surface blemishes" if blemish_pct < 6 else f"Moderate dark/bruised area (~{blemish_pct:.1f}%)",
+        "visual_defects": "Minimal surface blemishes" if blemish_pct < 7.5 else f"Moderate dark/bruised area (~{blemish_pct:.1f}%)",
         "estimated_shelf_life_days": shelf_days,
         "recommended_price_per_kg": rec_price,
         "mandi_benchmark_per_kg": meta["retail_kg"],
         "routing_recommendation": routing,
         "ai_grade_notes": notes,
         "confidence": confidence,
-        "analysis_mode": "local-cv-inspector",
+        "retake_recommended": retake_recommended,
+        "retake_reason": retake_reason,
+        "estimated_ai_cost_inr": 0.0,
+        "analysis_mode": "local-cv-fallback",
     }
 
 
@@ -168,7 +191,9 @@ async def analyze_crop_image(
                 '  "mandi_benchmark_per_kg": number (typical urban retail/mandi-chain INR/kg),\n'
                 '  "routing_recommendation": "string (e.g. Direct HoReCa B2B vs Shared Kirana vs Same-day local)",\n'
                 '  "ai_grade_notes": "1-2 sentence buyer-facing quality verification note",\n'
-                '  "confidence": number between 0 and 1\n'
+                '  "confidence": number between 0 and 1,\n'
+                '  "retake_recommended": boolean (true if blurry, dark, occluded, or confidence < 0.72),\n'
+                '  "retake_reason": "empty string if good, otherwise short actionable instruction to retake"\n'
                 "}"
             )
             response = client.models.generate_content(
@@ -183,6 +208,13 @@ async def analyze_crop_image(
                 ),
             )
             parsed = json.loads(response.text)
+            conf = float(parsed.get("confidence", 0.85))
+            parsed["confidence"] = round(max(0.0, min(1.0, conf)), 2)
+            parsed["retake_recommended"] = bool(parsed.get("retake_recommended")) or conf < 0.72
+            if parsed["retake_recommended"] and not parsed.get("retake_reason"):
+                parsed["retake_reason"] = "Low grading confidence (<72%) — retake photo in daylight."
+            parsed.setdefault("retake_reason", "")
+            parsed["estimated_ai_cost_inr"] = 0.02
             parsed["analysis_mode"] = "gemini-2.5-flash-vision"
             return parsed
         except Exception as exc:
@@ -330,11 +362,11 @@ async def parse_multilingual_intent(
         qty *= 100.0
     price = nums[1] if len(nums) > 1 else 0.0
 
-    if any(w in text_lower for w in ["sell", "list", "harvest", "बेचना", "विक्री", "वेच", "लिस्ट"]):
+    if any(w in text_lower for w in ["sell", "list", "harvest", "बेचना", "विक्री", "विकायचा", "वेच", "વેચ", "लिस्ट"]):
         intent = "sell_list"
     elif any(w in text_lower for w in ["pool", "pickup", "truck", "tempo", "route", "गाड़ी", "पिकअप", "वाहतूक"]):
         intent = "pool_logistics"
-    elif any(w in text_lower for w in ["weather", "rain", "spoilage", "मौसम", "पाऊस", "बारिश", "હવામાન"]):
+    elif any(w in text_lower for w in ["weather", "rain", "spoilage", "मौसम", "पाऊस", "पावस", "हवामान", "बारिश", "હવામાન"]):
         intent = "weather"
     elif any(w in text_lower for w in ["price", "mandi", "arbitrage", "rate", "profit", "भाव", "दाम", "मंडी", "दर"]):
         intent = "arbitrage"

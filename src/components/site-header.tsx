@@ -1,5 +1,7 @@
 import { Link, useRouterState } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
 import { Settings, ShoppingBasket } from "lucide-react";
+import { fetchHealth } from "@/lib/api";
 import { useCart } from "@/lib/cart-context";
 import { useLanguage } from "@/lib/language-context";
 import { ui, type LangCode } from "@/lib/languages";
@@ -183,15 +185,48 @@ export function SiteHeader() {
 }
 
 export function SiteFooter() {
+  const { data: health } = useQuery({
+    queryKey: ["health"],
+    queryFn: fetchHealth,
+    staleTime: 60_000,
+  });
+
+  const caps = health?.ai_capabilities;
+  const persistentDb = health?.persistence_mode === "postgresql-persistent";
+
   return (
     <footer className="mt-8 border-t border-outline-variant bg-surface-container/60 py-8">
-      <div className="mx-auto flex max-w-[1344px] flex-wrap items-center justify-between gap-4 px-4 text-xs text-on-surface-variant lg:px-8">
-        <p className="font-medium text-on-surface">
-          KrishiSync — Multimodal Crop Grading, Live Mandi Arbitrage &amp; Milk-Run Route Pooling.
-        </p>
-        <p className="font-mono tabular-nums">
-          Farmers pay ₹0 · Buyers pay transparent 5% pooled-logistics &amp; platform fee.
-        </p>
+      <div className="mx-auto flex max-w-[1344px] flex-col gap-4 px-4 text-xs text-on-surface-variant lg:px-8">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <p className="font-medium text-on-surface">
+            KrishiSync 2.0 — Photo Quality Grading, Net Mandi &amp; Weather Arbitrage, and Milk-Run
+            Route Pooling.
+          </p>
+          <p className="font-mono tabular-nums">
+            Farmers pay ₹0 · Buyers pay transparent 5% pooled-logistics &amp; platform fee.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-outline-variant pt-4 text-[11px]">
+          <p>
+            <strong className="text-on-surface">AI &amp; Data Disclosure:</strong>{" "}
+            {caps?.gemini_vision_and_llm
+              ? "Gemini 2.5 Flash Vision/NLP (Live)"
+              : "Gemini 2.5 Flash configured with Pillow+NumPy HSV CV fallback"}{" "}
+            ·{" "}
+            {caps?.sarvam_stt_and_tts
+              ? "Sarvam saaras:v3 / bulbul:v2 (Live)"
+              : "Sarvam saaras:v3 / bulbul:v2 + Browser Web Speech fallback"}{" "}
+            · Open-Meteo 72h Weather ·{" "}
+            {caps?.agmarknet_live_api
+              ? "AGMARKNET OGD Live API"
+              : "APMC Reference Benchmarks (Sample Data)"}
+          </p>
+          <span className="rounded-full border border-outline-variant bg-surface-container px-2.5 py-0.5 font-mono text-[10px]">
+            DB: {persistentDb ? "PostgreSQL (Persistent)" : "SQLite Sample Sandbox"} · v2.0 upgrade
+            over 1.0
+          </span>
+        </div>
       </div>
     </footer>
   );

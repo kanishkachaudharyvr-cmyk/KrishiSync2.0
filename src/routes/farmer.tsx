@@ -270,7 +270,9 @@ function FarmerDesk() {
                 </p>
               </div>
               <span className="rounded-full border border-outline-variant bg-surface-container-low px-3 py-1 font-mono text-[11px] text-emerald-deep">
-                {arb?.mandi_source || "live-intel"}
+                {arb?.mandi_source === "agmarknet-live"
+                  ? `Agmarknet Live (${arb.mandi_market || "APMC"})`
+                  : "Sample APMC Benchmark (Offline)"}
               </span>
             </div>
 
@@ -385,6 +387,45 @@ function FarmerDesk() {
                   <p className="rounded-DEFAULT border border-outline-variant bg-surface-container-low px-3.5 py-2.5 text-xs font-medium text-on-surface-variant">
                     {arb.recommendation_reason}
                   </p>
+
+                  {arb.grade_comparison && arb.grade_comparison.length > 0 && (
+                    <div className="rounded-DEFAULT border border-outline-variant bg-surface-container-low p-3.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2 pb-2">
+                        <span className="font-label text-xs font-bold text-on-surface">
+                          How AI Grade Changes Your Money ({arb.crop} · ₹/quintal Net)
+                        </span>
+                        {arb.unit_economics && (
+                          <span className="font-mono text-[11px] text-on-surface-variant tabular-nums">
+                            5% Buyer Fee: ₹{arb.unit_economics.buyer_platform_fee_5pct_inr} · AI Cost: ₹
+                            {arb.unit_economics.ai_grade_cost_inr.toFixed(2)}/lot
+                          </span>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                        {arb.grade_comparison.map((row) => (
+                          <div
+                            key={row.grade}
+                            className={
+                              "rounded-DEFAULT border px-3 py-2 text-xs " +
+                              (row.grade === arb.quality_grade
+                                ? "border-primary bg-primary-container/35"
+                                : "border-outline-variant bg-surface-container")
+                            }
+                          >
+                            <div className="flex items-center justify-between font-mono font-bold">
+                              <span>{row.grade}</span>
+                              <span className="text-emerald-deep tabular-nums">
+                                ₹{row.net_per_quintal_inr.toLocaleString("en-IN")}/qtl
+                              </span>
+                            </div>
+                            <p className="mt-1 truncate font-label text-[11px] text-on-surface-variant">
+                              Best: {row.recommended_channel}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )
             )}
@@ -564,6 +605,11 @@ function FarmerDesk() {
                             <span className="rounded-full bg-surface-container-low border border-outline-variant px-2 py-0.5 font-label text-[10px] font-semibold text-on-surface-variant">
                               {o.buyer_type}
                             </span>
+                            {o.is_sample && (
+                              <span className="rounded-full bg-secondary-container px-2 py-0.5 font-mono text-[10px] font-semibold text-on-secondary-container">
+                                Sample
+                              </span>
+                            )}
                           </div>
                         </td>
                         <td className="px-3 py-3 font-mono text-xs text-on-surface tabular-nums">

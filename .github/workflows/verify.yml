@@ -1,5 +1,7 @@
-name: Verify pilot workspace
+name: Verify KrishiSync 2.0
+
 on: [push, pull_request]
+
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -9,25 +11,33 @@ jobs:
         env:
           POSTGRES_USER: tester
           POSTGRES_PASSWORD: test-only
-          POSTGRES_DB: workspace_test
+          POSTGRES_DB: krishisync_test
         ports: ["5432:5432"]
         options: --health-cmd pg_isready --health-interval 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.13'
-      - run: python -m pip install -r service/requirements.txt pytest httpx
-      - run: python -m pytest -q
-      - run: python -m pytest -q
+          python-version: '3.12'
+      - name: Install Python dependencies
+        run: python -m pip install -r requirements.txt pytest httpx
+      - name: Run API tests (SQLite)
+        run: python -m pytest -q
+      - name: Run API tests (PostgreSQL 16)
+        run: python -m pytest -q
         env:
-          TEST_POSTGRES_URL: postgresql://tester:test-only@localhost:5432/workspace_test
+          TEST_POSTGRES_URL: postgresql://tester:test-only@localhost:5432/krishisync_test
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '22'
           cache: npm
-      - run: npm ci
-      - run: npx --no-install tsc -b
-      - run: npm run lint
-      - run: npm run build
-      - run: npm audit --audit-level=high
+      - name: Install Node dependencies
+        run: npm ci
+      - name: TypeScript typecheck
+        run: npx --no-install tsc -p tsconfig.app.json --noEmit
+      - name: Lint frontend
+        run: npm run lint
+      - name: Production Vite build
+        run: npm run build
+      - name: Security audit
+        run: npm audit --audit-level=high

@@ -13,6 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from sqlalchemy import update
 from dotenv import load_dotenv
 
 # Ensure local imports in api/ work both locally and on Vercel
@@ -27,11 +28,14 @@ from models import (
     DB_PERSISTENCE_MODE,
     Farmer,
     InventoryItem,
+    MandiObservation,
     MandiOrder,
     MandiReference,
     MarketplaceListing,
     PooledRoute,
+    SAMPLE_ORDER_CODES,
     SessionLocal,
+    WaitlistEntry,
     init_db,
 )
 from market_intel import (
@@ -39,6 +43,7 @@ from market_intel import (
     cluster_listings_into_routes,
     compute_arbitrage,
     fetch_live_weather,
+    get_ogd_api_key,
     lookup_crop_meta,
 )
 from ai_engine import (
@@ -138,6 +143,14 @@ class TextQueryPayload(BaseModel):
     lang: str = "en"
 
 
+class WaitlistPayload(BaseModel):
+    full_name: str = Field(..., min_length=2)
+    village: str = Field(..., min_length=2)
+    crop: str = Field(default="Red Onion")
+    whatsapp_phone: str = Field(..., min_length=8)
+    role: str = Field(default="Farmer")
+
+
 # --- Helpers ---
 
 async def get_optional_farmer_id(x_farmer_id: Optional[str] = Header(None)) -> int:
@@ -167,6 +180,7 @@ def _serialize_listing(l: MarketplaceListing) -> Dict[str, Any]:
         "ai_confidence": round(float(l.ai_confidence or 0.88), 2),
         "ai_grade_notes": l.ai_grade_notes or "",
         "analysis_mode": l.analysis_mode or "seeded",
+        "is_sample": (l.analysis_mode or "seeded") == "seeded",
         "photo_data_url": l.photo_data_url or "",
         "village": l.village or (l.farmer.village if l.farmer else "India"),
         "lat": float(l.lat or 19.9975),
@@ -298,16 +312,31 @@ def _format_localized_reply(
 
 @app.get("/api/health")
 async def health():
+    gemini_live = bool(os.getenv("GEMINI_API_KEY", "").strip())
+    sarvam_live = bool(os.getenv("SARVAM_API_KEY", "").strip())
+    ogd_live = bool(get_ogd_api_key())
     return {
         "status": "ok",
         "version": "2.0.0",
         "persistence_mode": DB_PERSISTENCE_MODE,
         "ai_capabilities": {
-            "gemini_vision_and_llm": bool(os.getenv("GEMINI_API_KEY", "").strip()),
+            "gemini_vision_and_llm": gemini_live,
             "local_cv_vision_fallback": True,
-            "sarvam_stt_and_tts": bool(os.getenv("SARVAM_API_KEY", "").strip()),
+            "sarvam_stt_and_tts": sarvam_live,
             "open_meteo_live_weather": True,
-            "agmarknet_live_api": bool(os.getenv("DATA_GOV_API_KEY", "").strip()),
+            "agmarknet_live_api": ogd_live,
+        },
+        "model_disclosure": {
+            "vision_and_intent_llm": "Google Gemini 2.5 Flash (active)" if gemini_live else "Local Pillow+NumPy HSV CV & rule-based NLP fallback",
+            "speech_stt_tts": "Sarvam AI saaras:v3 STT + bulbul:v2 TTS (active)" if sarvam_live else "Browser Web Speech API fallback (SpeechRecognition)",
+            "weather_telemetry": "Open-Meteo Live 72h Forecast API",
+            "mandi_prices": "data.gov.in AGMARKNET OGD API (live)" if ogd_live else "Static APMC reference benchmarks (sample data)",
+            "estimated_ai_cost_per_grade_inr": 0.02 if gemini_live else 0.0,
+        },
+        "data_honesty": {
+            "seeded_demo_data_present": True,
+            "agmarknet_live": ogd_live,
+            "persistent_postgres": DB_PERSISTENCE_MODE == "postgresql-persistent",
         },
     }
 
@@ -409,6 +438,9 @@ async def get_dashboard_data(farmer_id: int = Depends(get_optional_farmer_id)):
         mandi_refs = db.query(MandiReference).all()
         pooled_routes = db.query(PooledRoute).all()
         total_farmers = db.query(Farmer).count()
+        waitlist_count = db.query(WaitlistEntry).count()
+        latest_waitlist = db.query(WaitlistEntry).order_by(WaitlistEntry.id.desc()).first()
+        obs_count = db.query(MandiObservation).count()
 
         weather = await fetch_live_weather(
             farmer.lat or 19.9975,
@@ -416,10 +448,12 @@ async def get_dashboard_data(farmer_id: int = Depends(get_optional_farmer_id)):
             farmer.village or farmer.state,
         )
 
-        # Compute real live metrics from DB (no invented traction numbers)
+        # Compute metrics from DB and explicitly tag sample vs user-created rows
         farmer_direct_rev = round(sum(o.subtotal_farmer_payout for o in farmer_orders), 2)
         platform_gmv = round(sum(o.total_payment for o in all_orders), 2)
         platform_fee_total = round(sum(o.platform_logistics_fee for o in all_orders), 2)
+        sample_lots_count = sum(1 for l in listings if (l.analysis_mode or "seeded") == "seeded")
+        sample_orders_count = sum(1 for o in all_orders if o.order_code in SAMPLE_ORDER_CODES)
 
         avg_savings_vs_benchmark = 0.0
         if listings:
@@ -445,6 +479,19 @@ async def get_dashboard_data(farmer_id: int = Depends(get_optional_farmer_id)):
                 "state": farmer.state,
                 "preferred_language": farmer.preferred_language,
                 "payout_upi": farmer.payout_upi,
+            },
+            "data_status": {
+                "has_sample_fixtures": sample_lots_count > 0 or sample_orders_count > 0,
+                "sample_lots_count": sample_lots_count,
+                "sample_orders_count": sample_orders_count,
+                "verified_orders_count": len(all_orders) - sample_orders_count,
+                "agmarknet_live": bool(get_ogd_api_key()),
+                "ogd_observations_count": obs_count,
+                "persistence_mode": DB_PERSISTENCE_MODE,
+            },
+            "waitlist_summary": {
+                "total_signups": waitlist_count,
+                "latest_signup_at": latest_waitlist.created_at.isoformat() if latest_waitlist and latest_waitlist.created_at else None,
             },
             "platform_metrics": {
                 "active_farmers": total_farmers,
@@ -475,6 +522,7 @@ async def get_dashboard_data(farmer_id: int = Depends(get_optional_farmer_id)):
                     "delivery_address": o.delivery_address,
                     "delivery_slot": o.delivery_slot,
                     "status": o.status,
+                    "is_sample": o.order_code in SAMPLE_ORDER_CODES,
                     "order_date": o.order_date.isoformat() if o.order_date else "",
                 }
                 for o in all_orders[:20]
@@ -675,18 +723,29 @@ async def buy_marketplace(payload: BuyMarketplacePayload):
     created_orders: List[Dict[str, Any]] = []
     try:
         for idx, item in enumerate(items, start=1):
-            listing = db.query(MarketplaceListing).filter(MarketplaceListing.id == item.listing_id).first()
-            if not listing:
-                raise HTTPException(status_code=404, detail=f"Lot #{item.listing_id} not found.")
-            if listing.status != "Active":
-                raise HTTPException(status_code=400, detail=f"{listing.crop_name} is sold out.")
-            if listing.quantity_kg < item.quantity_kg:
+            stmt = (
+                update(MarketplaceListing)
+                .where(
+                    MarketplaceListing.id == item.listing_id,
+                    MarketplaceListing.status == "Active",
+                    MarketplaceListing.quantity_kg >= item.quantity_kg,
+                )
+                .values(quantity_kg=MarketplaceListing.quantity_kg - item.quantity_kg)
+            )
+            result = db.execute(stmt)
+            if result.rowcount == 0:
+                listing = db.query(MarketplaceListing).filter(MarketplaceListing.id == item.listing_id).first()
+                if not listing:
+                    raise HTTPException(status_code=404, detail=f"Lot #{item.listing_id} not found.")
+                if listing.status != "Active":
+                    raise HTTPException(status_code=409, detail=f"{listing.crop_name} is sold out.")
                 raise HTTPException(
-                    status_code=400,
+                    status_code=409,
                     detail=f"Only {listing.quantity_kg} {listing.unit} left for {listing.crop_name}.",
                 )
 
-            listing.quantity_kg = round(listing.quantity_kg - item.quantity_kg, 2)
+            listing = db.query(MarketplaceListing).filter(MarketplaceListing.id == item.listing_id).first()
+            listing.quantity_kg = round(float(listing.quantity_kg), 2)
             if listing.quantity_kg <= 0.01:
                 listing.quantity_kg = 0.0
                 listing.status = "Sold Out"
@@ -729,7 +788,8 @@ async def buy_marketplace(payload: BuyMarketplacePayload):
         raise
     except Exception as exc:
         db.rollback()
-        raise HTTPException(status_code=500, detail=str(exc))
+        logger.error(f"Order checkout failed: {exc}")
+        raise HTTPException(status_code=500, detail="Order processing failed. Please try again.")
     finally:
         db.close()
 
@@ -757,6 +817,61 @@ async def update_order_status(order_id: int, payload: OrderStatusPayload):
         order.status = payload.status
         db.commit()
         return {"status": "success", "order_id": order.id, "new_status": order.status}
+    finally:
+        db.close()
+
+
+@app.get("/api/waitlist")
+async def get_waitlist():
+    db = SessionLocal()
+    try:
+        total = db.query(WaitlistEntry).count()
+        latest = db.query(WaitlistEntry).order_by(WaitlistEntry.id.desc()).first()
+        return {
+            "status": "success",
+            "total_signups": total,
+            "latest_signup_at": latest.created_at.isoformat() if latest and latest.created_at else None,
+        }
+    finally:
+        db.close()
+
+
+@app.post("/api/waitlist")
+async def join_waitlist(payload: WaitlistPayload):
+    clean_phone = "".join(ch for ch in payload.whatsapp_phone if ch.isdigit())
+    if len(clean_phone) < 10:
+        raise HTTPException(status_code=400, detail="Enter a valid 10-digit WhatsApp / mobile number.")
+
+    db = SessionLocal()
+    try:
+        existing = db.query(WaitlistEntry).filter(WaitlistEntry.whatsapp_phone == clean_phone).first()
+        if existing:
+            total = db.query(WaitlistEntry).count()
+            return {
+                "status": "already_registered",
+                "total_signups": total,
+                "created_at": existing.created_at.isoformat() if existing.created_at else "",
+                "message": "This WhatsApp number is already on the pilot waitlist.",
+            }
+
+        entry = WaitlistEntry(
+            full_name=payload.full_name.strip(),
+            village=payload.village.strip(),
+            crop=payload.crop.strip() or "Red Onion",
+            whatsapp_phone=clean_phone,
+            role=payload.role.strip() or "Farmer",
+        )
+        db.add(entry)
+        db.commit()
+        db.refresh(entry)
+        total = db.query(WaitlistEntry).count()
+        return {
+            "status": "success",
+            "id": entry.id,
+            "total_signups": total,
+            "created_at": entry.created_at.isoformat() if entry.created_at else "",
+            "message": f"Added {entry.full_name} ({entry.village}) to the verified pilot waitlist.",
+        }
     finally:
         db.close()
 

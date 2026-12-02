@@ -1,10 +1,18 @@
-# Market and farm data provenance
+# Market and Farm Data Provenance
 
-The active workspace starts empty. Farm events are attributed to farmer reports and carry observation and recording dates. The legacy seed prices and marketplace fixtures are excluded from forecasting.
+1. **Seeded Demo Fixtures (`analysis_mode == "seeded"`):**
+   Pre-loaded showcase lots (6 crops) and 3 sample orders are synthetic reference fixtures created on empty DB initialization. They are tagged `is_sample: true` in `/api/dashboard-data` and badged **`Sample Lot`** / **`Sample`** in the UI. They are never presented as real traction.
 
-Use python -m service.market observations.csv with DATABASE_URL set. Required CSV columns are market,crop,day,source,source_unit,source_price. Use ISO dates and INR/kg or INR/quintal. Provide the authorized source or dataset identifier and ensure that market, crop, variety, grade and price statistic form a consistent daily series. Import is transactional. Conflicting duplicates fail the import. No automatic AGMARKNET, e-NAM or weather retrieval has been verified. The automated weekly-series fixture is synthetic and is never inserted into operational history.
-## OGD integration
+2. **APMC Mandi Benchmarks (`api/market_intel.py`):**
+   - When `DATA_GOV_IN_API_KEY` (or `DATA_GOV_API_KEY`) is configured, `fetch_agmarknet_price` queries official `data.gov.in` AGMARKNET OGD records (`resource/9ef84268-d588-465a-a308-a864a43d0070`, Government Open Data License - India) filtering Maharashtra / Nashik / Nasik markets, converts `modal_price` from INR/quintal to INR/kg, and tags outputs `mandi_source: "agmarknet-live"` alongside market name and arrival date.
+   - To ingest historical daily series into `mandi_observations` for backtesting (`MAE` / `WAPE`), run:
+     ```bash
+     DATA_GOV_IN_API_KEY=<key> python -m scripts.sync_ogd
+     ```
+   - When no OGD key is set or the API is unreachable, `compute_arbitrage` falls back to static `CROP_BENCHMARKS` and tags outputs `mandi_source: "apmc-sample-benchmark"` (**`Sample APMC Benchmark (Offline)`** in UI).
 
-The official mandi catalog describes AGMARKNET wholesale minimum, maximum and modal prices. The OGD resource page lists the Government Open Data License - India. The command python -m service.ogd uses an operator-supplied DATA_GOV_IN_API_KEY. It filters Maharashtra onion records, handles Nasik and Nashik district spellings, retains variety and grade, stores original INR/quintal and normalized INR/kg, checks duplicate conflicts and timestamps retrieval. Arrival quantity is unavailable in the implemented mapping. Provider failures leave already committed pages available. Credentials and a historical Lasalgaon export were unavailable for verification.
+3. **Weather Telemetry (`api/market_intel.py`):**
+   Live 72-hour temperature, humidity, and precipitation probability are retrieved from Open-Meteo (`https://api.open-meteo.com/v1/forecast`, `source: "open-meteo-live"`). If offline, a regional dry-condition baseline (`source: "offline-fallback"`) is used and disclosed.
 
-[Government catalog](https://data.gov.in/catalog/current-daily-price-various-commodities-various-markets-mandi) · [Resource and licence](https://data.gov.in/apis/9ef84268-d588-465a-a308-a864a43d0070)
+4. **Pilot Waitlist (`waitlist_entries`):**
+   Starts strictly empty (`0` rows). Every entry stores user-submitted name, village, crop, deduplicated WhatsApp number, role, and UTC creation timestamp.
